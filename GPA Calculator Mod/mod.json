@@ -1,0 +1,14 @@
+{
+  "id": "gpa-calculator",
+  "name": "GPA Calculator",
+  "version": "1.2.0",
+  "author": "Your name",
+  "description": "Track courses and see your GPA update instantly. Scan a grades photo or sync from your open PowerSchool grades tab.",
+  "stratos": "1.3.75",
+  "main": "main.js",
+  "panel": {
+    "title": "GPA Calculator",
+    "page": "panel.html",
+    "icon": "icon.svg"
+  }
+}
