@@ -9,13 +9,59 @@ const GRADE_POINTS = {
   'F': 0.0
 };
 
+const MAX_COURSES = 30;
+const MAX_DETECTED = 12;
+const VALID_GRADE_RE = /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|F)$/;
+
+const HEADER_WORDS = new Set([
+  'course', 'courses', 'class', 'classes', 'name', 'teacher', 'grade', 'grades',
+  'credits', 'credit', 'cr', 'hrs', 'hours', 'units', 'q1', 'q2', 'q3', 'q4',
+  's1', 's2', 'y1', 'exp', 'expression', 'term', 'final', 'percent', 'percentage',
+  'score', 'points', 'absences', 'tardies', 'period', 'section', 'sec', 'room',
+  'attendance', 'total'
+]);
+
+const JUNK_NAME_RE = /\b(gpa|grade point|attendance|absent|absences|tardy|tardies|grade scale|legend|citizenship|honor roll|total credits|credit hours|transcript|report card)\b/i;
+const SUBJECT_HINT_RE = /\b(english|math|science|history|biology|chemistry|physics|art|music|spanish|french|algebra|geometry|calculus|government|economics|pe|health|writing|literature|social studies|statistics|computer|technology|drama|band|choir|latin|german|chinese|psychology|geography|earth|environmental|accounting|business|journalism|debate|robotics|engineering|ap|ib|honors|world|american)\b/i;
+// Matches UTF-8 text that was decoded as Windows-1252 (double-encoded mojibake).
+const MOJIBAKE_RE = /[\uFFFD]|\u00E2\u20AC|\u00C3\u2014|\u00C2\u00B7|\u00F0\u0178/;
+
 const normalizeGradeToken = (token) => {
   if (!token) return null;
-  let t = String(token).trim().toUpperCase();
-  t = t.replace(/\u2212/g, '-'); // unicode minus
-  t = t.replace(/[^A-F+\-]/g, '');
-  if (Object.prototype.hasOwnProperty.call(GRADE_POINTS, t)) return t;
-  return null;
+  const t = String(token).trim().toUpperCase().replace(/\u2212/g, '-');
+  return VALID_GRADE_RE.test(t) ? t : null;
+};
+
+const normalizeCourseName = (name) =>
+  String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+const isJunkCourseName = (raw) => {
+  const name = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!name || name.length < 2 || name.length > 60) return true;
+  if (MOJIBAKE_RE.test(name)) return true;
+  if (JUNK_NAME_RE.test(name)) return true;
+  if (SUBJECT_HINT_RE.test(name)) return false;
+
+  if (/^[0-9.\s%+\-]+$/.test(name)) return true;
+  const words = name.replace(/[^A-Za-z0-9&'().\- ]+/g, ' ').split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  if (words.every((w) => HEADER_WORDS.has(w.toLowerCase()))) return true;
+  if (!/[A-Za-z]{2,}/.test(words.join(' '))) return true;
+  if (words.length === 1 && VALID_GRADE_RE.test(words[0].toUpperCase())) return true;
+  return false;
+};
+
+const normalizeCourse = (course) => {
+  if (!course || typeof course !== 'object') return null;
+  const name = String(course.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (isJunkCourseName(name)) return null;
+  const grade = normalizeGradeToken(course.grade);
+  if (!grade) return null;
+  const rawCredits = Number(course.credits);
+  const credits = Number.isFinite(rawCredits) && rawCredits > 0
+    ? Math.min(20, Math.max(0.5, rawCredits))
+    : 3;
+  return { name, credits, grade };
 };
 
 const parseGpasFromText = (text) => {
@@ -27,11 +73,10 @@ const parseGpasFromText = (text) => {
     const label = m[1].trim().replace(/\s+/g, ' ');
     const value = parseFloat(m[2]);
     if (Number.isFinite(value) && value >= 0 && value <= 6) {
-      matches.push({ label, value: value.toFixed(2), numeric: value });
+      matches.push({ label, value: value.toFixed(2) });
     }
   }
 
-  // Deduplicate by label+value, prefer common labels.
   const seen = new Set();
   const unique = [];
   for (const item of matches) {
@@ -52,36 +97,38 @@ const parseGpasFromText = (text) => {
     'gpa': 7
   };
   unique.sort((a, b) => (priority[a.label.toLowerCase()] ?? 99) - (priority[b.label.toLowerCase()] ?? 99));
-  return unique.slice(0, 6).map(({ label, value }) => ({ label, value }));
+  return unique.slice(0, 6);
 };
 
+// Strict text parser used as a fallback for PowerSchool pages that do not use tables.
+// Only isolated letter-grade tokens count, so course-name initials (Algebra, Biology) are ignored.
 const parseCoursesFromText = (text) => {
   const raw = String(text || '').replace(/\r/g, '');
-  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
-  const found = [];
+  const lines = raw.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const byName = new Map();
 
-  const gradeRe = /(^|[^A-Z])([ABCDF])\s*([+\-\u2212]?)(?![A-Z])/g;
+  const gradeRe = /(^|[^A-Za-z])([A-F])\s*([+\-\u2212]?)(?![A-Za-z])/gi;
   const explicitCreditRe = /(\d(?:\.\d+)?)\s*(?:credits?|cr|hrs?|hours?|units?)\b/i;
 
   for (const line of lines) {
-    // Skip obvious non-course lines.
-    if (line.length < 3 || line.length > 220) continue;
-    if (/\b(cumulative|total|overall|term|semester|current|weighted|unweighted)\b.*\bgpa\b/i.test(line)) continue;
-    if (/\bgpa\b/i.test(line)) continue;
-    if (/\b(attendance|absent|absences|tardy|tardies|grade scale|legend|citizenship|honor roll|comments?)\b/i.test(line)) continue;
-    if (/^(course|class|teacher|expression|exp|term|q1|q2|q3|q4|s1|s2|y1|final|grade|name|absences|tardies)$/i.test(line)) continue;
+    if (line.length < 4 || line.length > 180) continue;
+    if (JUNK_NAME_RE.test(line) || /\bgpa\b/i.test(line)) continue;
+
+    const words = line.split(/\s+/).filter(Boolean);
+    if (words.every((w) => HEADER_WORDS.has(w.toLowerCase()))) continue;
 
     const grades = [];
-    let gm;
+    let m;
     gradeRe.lastIndex = 0;
-    while ((gm = gradeRe.exec(line)) !== null) {
-      const token = normalizeGradeToken((gm[1] || '') + (gm[2] || ''));
-      if (token) grades.push({ token, index: gm.index, raw: gm[0] });
+    while ((m = gradeRe.exec(line)) !== null) {
+      const token = normalizeGradeToken((m[2] || '') + (m[3] || ''));
+      if (token) grades.push({ token, index: m.index + m[1].length });
     }
-    if (grades.length === 0) continue;
+    if (grades.length === 0 || grades.length > 3) continue;
 
-    // Use the last grade on the line (common table layout: name ... credits ... grade)
     const picked = grades[grades.length - 1];
+    const before = line.slice(0, picked.index).trim();
+    const after = line.slice(picked.index + picked.token.length).trim();
 
     let credits = 3;
     const explicit = line.match(explicitCreditRe);
@@ -89,44 +136,31 @@ const parseCoursesFromText = (text) => {
       const n = parseFloat(explicit[1]);
       if (Number.isFinite(n) && n >= 0.5 && n <= 20) credits = n;
     } else {
-      const before = line.slice(0, picked.index);
-      const nums = [...before.matchAll(/(?<!\d)(\d(?:\.\d+)?)(?!\d)/g)]
-        .map((x) => ({ value: parseFloat(x[1]) }))
-        .filter((n) => Number.isFinite(n.value) && n.value >= 0.5 && n.value <= 12);
-      if (nums.length > 0) credits = nums[nums.length - 1].value;
+      const afterNum = after.match(/^(\d(?:\.\d+)?)\b/);
+      if (afterNum) {
+        const n = parseFloat(afterNum[1]);
+        if (Number.isFinite(n) && n >= 0.5 && n <= 6) credits = n;
+      }
     }
 
-    let name = line;
-    const gradeTokenRe = new RegExp(`\\b${picked.token.replace(/[+]/g, '\\+')}\\b(?=[^A-Za-z]*$)`, 'i');
-    name = name.replace(gradeTokenRe, ' ');
-    name = name.replace(/\b(grade|credits?|cr|hrs?|hours?|units?|points?|score|percent|percentage)\b/gi, ' ');
-    name = name.replace(/\b(q1|q2|q3|q4|s1|s2|y1|t1|t2|t3|t4|e1|e2|f1)\b/gi, ' ');
-    name = name.replace(/(?<!\d)\d+(?:\.\d+)?(?!\d)/g, ' ');
-    name = name.replace(/[^A-Za-z0-9&'().\-\s]+/g, ' ');
+    let name = before;
+    name = name.replace(/\b(grade|grades|credits?|cr|hrs?|hours?|units?|points?|percent|percentage|q1|q2|q3|q4|s1|s2|y1|t1|t2|t3|t4|e1|e2|f1|exp|expression|final|score)\b/gi, ' ');
+    name = name.replace(/(^|[^\d])(\d+(?:\.\d+)?)(?!\d)/g, '$1 ');
+    name = name.replace(/[^A-Za-z0-9&'().\- ]+/g, ' ');
     name = name.replace(/\s+/g, ' ').trim();
 
-    const letters = (name.match(/[A-Za-z]/g) || []).length;
-    if (letters < 3) continue;
-    if (/^(course|class|teacher|name)$/i.test(name)) continue;
+    if (isJunkCourseName(name)) continue;
     if (name.length > 60) name = name.slice(0, 60).trim();
-    if (name.length < 2) continue;
 
-    found.push({
+    // Later lines usually hold the final grade; overwrite earlier matches for the same course.
+    byName.set(normalizeCourseName(name), {
       name,
       credits: Math.min(20, Math.max(0.5, credits)),
       grade: picked.token
     });
   }
 
-  const seen = new Set();
-  const unique = [];
-  for (const c of found) {
-    const key = `${c.name.toLowerCase()}|${c.grade}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(c);
-  }
-  return unique.slice(0, 12);
+  return Array.from(byName.values()).slice(0, MAX_DETECTED);
 };
 
 const calculateGPA = (courses) => {
@@ -145,79 +179,127 @@ const calculateGPA = (courses) => {
   return { gpa, totalCredits: Number(totalCredits.toFixed(2)) };
 };
 
-const normalizeCourse = (course) => {
-  const rawCredits = Number(course?.credits);
-  const credits = Number.isFinite(rawCredits) && rawCredits > 0
-    ? Math.min(20, Math.max(0.5, rawCredits))
-    : 3;
-
-  return {
-    name: String(course?.name || '').trim().slice(0, 60) || 'Untitled course',
-    credits,
-    grade: Object.prototype.hasOwnProperty.call(GRADE_POINTS, course?.grade) ? course.grade : 'A'
-  };
-};
-
-const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 exports.activate = (stratos) => {
+  let cleanedOnLoad = 0;
+
   const getCourses = () => {
     const saved = stratos.storage.get('gpaCourses');
-    return Array.isArray(saved) ? saved.map(normalizeCourse) : [];
+    if (!Array.isArray(saved)) return [];
+    const clean = [];
+    const seen = new Set();
+    for (const item of saved) {
+      const course = normalizeCourse(item);
+      if (!course) continue;
+      const key = normalizeCourseName(course.name);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      clean.push(course);
+    }
+    return clean;
   };
 
   const saveCourses = (courses) => {
-    stratos.storage.set('gpaCourses', courses);
+    stratos.storage.set('gpaCourses', courses.slice(0, MAX_COURSES));
   };
+
+  // One-time cleanup of junk entries saved by earlier versions of the mod.
+  const initialSaved = stratos.storage.get('gpaCourses');
+  if (Array.isArray(initialSaved) && initialSaved.length > 0) {
+    const clean = getCourses();
+    if (clean.length !== initialSaved.length) {
+      cleanedOnLoad = initialSaved.length - clean.length;
+      saveCourses(clean);
+      stratos.toast({
+        type: 'info',
+        title: `Removed ${cleanedOnLoad} invalid saved course${cleanedOnLoad === 1 ? '' : 's'}`,
+        description: 'Old scan junk was cleaned up. Your real courses are still here.'
+      });
+    }
+  }
 
   const snapshot = () => {
     const courses = getCourses();
-    return { courses, ...calculateGPA(courses) };
+    return {
+      courses,
+      ...calculateGPA(courses),
+      cleaned: cleanedOnLoad
+    };
   };
 
   const push = () => {
-    stratos.panel.send('courses', snapshot());
+    const data = snapshot();
+    cleanedOnLoad = 0;
+    stratos.panel.send('courses', data);
   };
 
   // Panel asks for the current list (request/response).
-  stratos.panel.on('list', () => snapshot());
+  stratos.panel.on('list', () => {
+    const data = snapshot();
+    cleanedOnLoad = 0;
+    return data;
+  });
 
   // Panel sends updates (fire-and-forget); we persist and broadcast back.
   stratos.panel.on('add', (course) => {
+    const clean = normalizeCourse(course);
+    if (!clean) return { ok: false, error: 'Enter a real course name and a valid grade.' };
     const courses = getCourses();
-    courses.unshift(normalizeCourse(course));
+    courses.unshift(clean);
     saveCourses(courses);
     push();
+    return { ok: true, total: courses.length };
   });
 
-  // Bulk add (used by photo scan import) to avoid repeated broadcasts.
-  stratos.panel.on('addMany', (items) => {
-    if (!Array.isArray(items) || items.length === 0) return;
-    const courses = getCourses();
-    const existing = new Set(courses.map((c) => `${String(c.name || "").toLowerCase()}|${String(c.grade || "").toUpperCase()}`));
-    const normalized = items
-      .slice(0, 30)
-      .map(normalizeCourse)
-      .filter((c) => c && typeof c.name === 'string');
+  // Bulk add (photo scan / PowerSchool import).
+  // mode: 'replace' clears the list first; 'add' merges, updating grades for known courses.
+  stratos.panel.on('addMany', ({ items, mode } = {}) => {
+    if (!Array.isArray(items)) return { ok: false, added: 0, updated: 0, total: getCourses().length };
 
-    // Preserve the detected order at the top of the list, but skip duplicates.
-    for (let i = normalized.length - 1; i >= 0; i--) {
-      const c = normalized[i];
-      const key = `${c.name.toLowerCase()}|${c.grade.toUpperCase()}`;
-      if (existing.has(key)) continue;
-      existing.add(key);
-      courses.unshift(c);
+    const incoming = [];
+    const seenIncoming = new Set();
+    for (const item of items.slice(0, MAX_DETECTED)) {
+      const clean = normalizeCourse(item);
+      if (!clean) continue;
+      const key = normalizeCourseName(clean.name);
+      if (seenIncoming.has(key)) continue;
+      seenIncoming.add(key);
+      incoming.push({ ...clean, key });
     }
 
-    // Hard safety cap to prevent accidental runaway imports.
-    saveCourses(courses.slice(0, 60));
+    const previous = getCourses();
+    const byName = new Map();
+    if (mode !== 'replace') {
+      for (const c of previous) byName.set(normalizeCourseName(c.name), c);
+    }
+
+    let added = 0;
+    let updated = 0;
+    for (const c of incoming) {
+      const existing = byName.get(c.key);
+      if (existing) {
+        if (existing.grade !== c.grade || Number(existing.credits) !== Number(c.credits)) {
+          existing.grade = c.grade;
+          existing.credits = c.credits;
+          updated++;
+        }
+      } else {
+        byName.set(c.key, { name: c.name, credits: c.credits, grade: c.grade });
+        added++;
+      }
+    }
+
+    const courses = Array.from(byName.values()).slice(0, MAX_COURSES);
+    saveCourses(courses);
     push();
+    return { ok: true, added, updated, removed: mode === 'replace' ? Math.max(0, previous.length - courses.length) : 0, total: courses.length };
   });
 
   stratos.panel.on('update', ({ index, course } = {}) => {
     const courses = getCourses();
     if (!Number.isInteger(index) || index < 0 || index >= courses.length) return;
-    courses[index] = normalizeCourse(course);
+    const clean = normalizeCourse(course);
+    if (!clean) return;
+    courses[index] = clean;
     saveCourses(courses);
     push();
   });
@@ -253,57 +335,60 @@ exports.activate = (stratos) => {
         extracted = await stratos.page.run(String.raw`(() => {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const lower = (s) => norm(s).toLowerCase();
+  const validGrade = (g) => /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|F)$/.test(g);
+  const normName = (s) => lower(s).replace(/[^a-z0-9]+/g, ' ').trim();
 
   const gradeFromText = (value) => {
     const s = norm(value).replace(/\u2212/g, '-').toUpperCase();
-    if (!s) return null;
-    const letter = s.match(/^([ABCDF])\s*([+\-])?$/);
-    if (letter) return letter[1] + (letter[2] || '');
-    const embedded = s.match(/\b([ABCDF])\s*([+\-])\b|\b([ABCDF])\b/);
+    if (!s || s.length > 40) return null;
+    const m = s.match(/(^|[^A-Z])([ABCDF])\s*([+\-])?(?![A-Z])/);
+    let token = m && validGrade(m[2] + (m[3] || '')) ? m[2] + (m[3] || '') : null;
+
     const pct = s.match(/(\d{1,3}(?:\.\d+)?)\s*%/);
-    if (pct) {
+    const pctGrade = pct ? (() => {
       const n = Number(pct[1]);
-      if (Number.isFinite(n) && n >= 0 && n <= 120) {
-        if (n >= 90) return embedded ? (embedded[1] || embedded[3]) + (embedded[2] || '') : 'A';
-        if (n >= 80) return embedded ? (embedded[1] || embedded[3]) + (embedded[2] || '') : 'B';
-        if (n >= 70) return embedded ? (embedded[1] || embedded[3]) + (embedded[2] || '') : 'C';
-        if (n >= 60) return embedded ? (embedded[1] || embedded[3]) + (embedded[2] || '') : 'D';
-        return 'F';
-      }
+      if (!Number.isFinite(n) || n < 0 || n > 120) return null;
+      return n >= 90 ? 'A' : n >= 80 ? 'B' : n >= 70 ? 'C' : n >= 60 ? 'D' : 'F';
+    })() : null;
+
+    if (!token) {
+      // Only treat a pure percentage cell as a grade, never a course name containing a number.
+      return pctGrade && /^[\d.\s%+\-]+$/.test(s) ? pctGrade : null;
     }
-    if (embedded && s.length <= 10) return (embedded[1] || embedded[3]) + (embedded[2] || '');
-    return null;
+    if (pctGrade) {
+      const band = { A: 90, B: 80, C: 70, D: 60, F: 0 }[token[0]];
+      const n = Number(pct[1]);
+      if (Number.isFinite(n) && n < band - 12) return pctGrade;
+    }
+    return token;
   };
 
-  const percentFromText = (value) => {
-    const m = norm(value).match(/(\d{1,3}(?:\.\d+)?)\s*%/);
-    if (!m) return null;
-    const n = Number(m[1]);
-    return Number.isFinite(n) && n >= 0 && n <= 120 ? n : null;
-  };
-
-  const isLikelyHeader = (s) => /^(course|class|teacher|expression|exp|term|q1|q2|q3|q4|s1|s2|y1|t1|t2|t3|t4|absences|tardies|grade|final|semester|year|name)$/i.test(norm(s));
+  const isLikelyHeader = (s) => /^(course|class|name|teacher|expression|exp|term|q1|q2|q3|q4|s1|s2|y1|t1|t2|t3|t4|absences|tardies|grade|final|semester|year|credit|credits|cr|hrs|hours|units|percent|score|points|period|section|room)$/i.test(norm(s));
+  const junkRe = /\b(gpa|grade point|attendance|absent|absences|tardy|tardies|legend|grade scale|citizenship|honor roll|transcript|report card|total credits|credit hours)\b/i;
+  const subjectRe = /\b(english|math|science|history|biology|chemistry|physics|art|music|spanish|french|algebra|geometry|calculus|government|economics|pe|health|writing|literature|social studies|statistics|computer|drama|band|choir|latin|german|chinese|psychology|geography|earth|accounting|business|ap|ib|honors)\b/i;
   const isJunkName = (s) => {
     const t = lower(s);
-    if (!t) return true;
-    if (isLikelyHeader(t)) return true;
-    if (/^(gpa|cumulative gpa|weighted gpa|unweighted gpa|current gpa|term gpa|semester gpa|total gpa)$/.test(t)) return true;
-    if (/\b(gpa|attendance|absences?|tardies?|legend|grade scale|citizenship|honor roll)\b/.test(t)) return true;
+    if (!t || t.length < 2 || t.length > 60) return true;
+    if (junkRe.test(t)) return true;
+    if (subjectRe.test(t)) return false;
     if (/^[0-9.\s%]+$/.test(t)) return true;
-    return t.length < 2;
+    if (isLikelyHeader(t)) return true;
+    const words = t.replace(/[^a-z0-9&'().\- ]+/g, ' ').split(/\s+/).filter(Boolean);
+    if (words.length === 0 || words.every(isLikelyHeader)) return true;
+    return !/[a-z]{2,}/.test(words.join(' '));
   };
 
   const gpas = [];
   const gpaSeen = new Set();
   const gpaRe = /\b(cumulative\s+gpa|weighted\s+gpa|unweighted\s+gpa|current\s+gpa|term\s+gpa|semester\s+gpa|total\s+gpa|gpa)\b\s*[:=\-]?\s*([0-5](?:\.\d{1,4})?)/ig;
-  const pushGpa = (label, value, sourceText) => {
+  const pushGpa = (label, value) => {
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0 || n > 6) return;
     const cleanLabel = norm(label || 'GPA').replace(/\s+/g, ' ');
     const key = cleanLabel.toLowerCase() + '|' + n.toFixed(2);
     if (gpaSeen.has(key)) return;
     gpaSeen.add(key);
-    gpas.push({ label: cleanLabel, value: n.toFixed(2), source: norm(sourceText).slice(0, 120) });
+    gpas.push({ label: cleanLabel, value: n.toFixed(2) });
   };
 
   const textNodes = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,strong,span,div,td,th,li,p'));
@@ -312,59 +397,29 @@ exports.activate = (stratos) => {
     if (!t || t.length > 180 || !/gpa/i.test(t)) continue;
     gpaRe.lastIndex = 0;
     let m;
-    while ((m = gpaRe.exec(t)) !== null) {
-      pushGpa(m[1], m[2], t);
-    }
+    while ((m = gpaRe.exec(t)) !== null) pushGpa(m[1], m[2]);
     if (!/\d/.test(t) && /gpa/i.test(t)) {
       const next = el.nextElementSibling ? norm(el.nextElementSibling.innerText || el.nextElementSibling.textContent) : '';
       const nv = next.match(/^([0-5](?:\.\d{1,4})?)$/);
-      if (nv) pushGpa(t, nv[1], t + ' ' + next);
+      if (nv) pushGpa(t, nv[1]);
     }
   }
 
-  const courses = [];
-  const seenCourse = new Set();
-
-  const pushCourse = (name, grade, credits) => {
-    const cleanName = norm(name).replace(/\s+/g, ' ').slice(0, 60);
-    const cleanGrade = gradeFromText(grade) || (typeof grade === 'string' ? gradeFromText(grade) : null);
-    if (!cleanName || isJunkName(cleanName) || !cleanGrade) return;
-    const c = Number(credits);
-    const cleanCredits = Number.isFinite(c) && c >= 0.5 && c <= 20 ? c : 3;
-    const key = cleanName.toLowerCase() + '|' + cleanGrade;
-    if (seenCourse.has(key)) return;
-    seenCourse.add(key);
-    courses.push({ name: cleanName, grade: cleanGrade, credits: cleanCredits });
-  };
-
+  const byName = new Map();
   const rows = Array.from(document.querySelectorAll('tr'));
   for (const row of rows) {
     const cells = Array.from(row.querySelectorAll('th,td'));
     if (cells.length < 2) continue;
     const cellTexts = cells.map((c) => norm(c.innerText || c.textContent)).filter(Boolean);
-    if (cellTexts.length < 2) continue;
-    if (cellTexts.every(isLikelyHeader)) continue;
+    if (cellTexts.length < 2 || cellTexts.every(isLikelyHeader)) continue;
 
     let grade = null;
     let gradeIndex = -1;
     for (let i = cellTexts.length - 1; i >= 0; i--) {
-      const t = cellTexts[i];
-      const lg = gradeFromText(t);
+      const lg = gradeFromText(cellTexts[i]);
       if (lg) { grade = lg; gradeIndex = i; break; }
     }
-
-    if (!grade) {
-      for (let i = cellTexts.length - 1; i >= 0; i--) {
-        const p = percentFromText(cellTexts[i]);
-        if (p !== null) {
-          grade = p >= 90 ? 'A' : p >= 80 ? 'B' : p >= 70 ? 'C' : p >= 60 ? 'D' : 'F';
-          gradeIndex = i;
-          break;
-        }
-      }
-    }
-
-    if (!grade) continue;
+    if (!grade || !validGrade(grade)) continue;
 
     let name = '';
     let nameScore = -1;
@@ -376,7 +431,7 @@ exports.activate = (stratos) => {
       const digitCount = (t.match(/\d/g) || []).length;
       if (letterCount < 2) continue;
       let score = letterCount + Math.min(digitCount, 4) * 0.2;
-      if (/\b(teacher|staff|room|period|sec|section)\b/i.test(t)) score -= 2;
+      if (/\b(teacher|staff|room|period|sec|section)\b/i.test(t)) score -= 3;
       if (/^\d+[A-Za-z]?$/.test(t)) score -= 10;
       if (t.length > 60) score -= 1;
       score += Math.max(0, 3 - i * 0.2);
@@ -384,16 +439,15 @@ exports.activate = (stratos) => {
     }
 
     if (!name || nameScore < 2) continue;
-
     const rowText = lower(cellTexts.join(' '));
-    if (/\b(gpa|attendance|absent|tardy|tardies|total credits|credit hours)\b/.test(rowText) && !/\b(english|math|science|history|biology|chemistry|physics|art|music|spanish|french|algebra|geometry|calculus|government|economics|pe|health|writing|literature)\b/.test(rowText)) {
-      continue;
-    }
+    if (junkRe.test(rowText) && !subjectRe.test(rowText)) continue;
 
-    pushCourse(name, grade, 3);
+    const cleanName = name.slice(0, 60);
+    const key = normName(cleanName);
+    if (key) byName.set(key, { name: cleanName, grade, credits: 3 });
   }
 
-  return { gpas: gpas.slice(0, 6), courses: courses.slice(0, 12) };
+  return { gpas: gpas.slice(0, 6), courses: Array.from(byName.values()).slice(0, 12) };
 })()`, tab.id);
       } catch (_) {
         extracted = null;
@@ -412,7 +466,6 @@ exports.activate = (stratos) => {
         }
       }
 
-      // Normalize/sanitize results before returning to panel.
       const cleanGpas = (Array.isArray(gpas) ? gpas : [])
         .map((g) => {
           const label = String(g?.label || 'GPA').trim().replace(/\s+/g, ' ').slice(0, 40);
@@ -423,29 +476,19 @@ exports.activate = (stratos) => {
         .filter(Boolean)
         .slice(0, 6);
 
-      const cleanCourses = (Array.isArray(courses) ? courses : [])
-        .map(normalizeCourse)
-        .filter((c) => {
-          if (!c || !c.name) return false;
-          const name = c.name.trim();
-          if (!name || /^course \d+$/i.test(name) || /^gpa$/i.test(name)) return false;
-          if (/\b(gpa|attendance|absences|tardies|citizenship|honor roll|grade scale)\b/i.test(name)) return false;
-          // Require some letters so random numeric junk doesn't become a course.
-          const letters = (name.match(/[A-Za-z]/g) || []).length;
-          return letters >= 3;
-        });
-
-      // Dedupe courses.
+      const cleanCourses = [];
       const seen = new Set();
-      const dedupedCourses = [];
-      for (const c of cleanCourses) {
-        const key = `${c.name.toLowerCase()}|${c.grade}`;
+      for (const item of (Array.isArray(courses) ? courses : [])) {
+        const c = normalizeCourse(item);
+        if (!c) continue;
+        const key = normalizeCourseName(c.name);
         if (seen.has(key)) continue;
         seen.add(key);
-        dedupedCourses.push(c);
+        cleanCourses.push(c);
+        if (cleanCourses.length >= MAX_DETECTED) break;
       }
 
-      if (cleanGpas.length === 0 && dedupedCourses.length === 0) {
+      if (cleanGpas.length === 0 && cleanCourses.length === 0) {
         return { ok: false, error: 'No GPA or course grades found on this page. Open the PowerSchool grades page and try again.' };
       }
 
@@ -454,7 +497,7 @@ exports.activate = (stratos) => {
         url,
         title,
         gpas: cleanGpas,
-        courses: dedupedCourses.slice(0, 12),
+        courses: cleanCourses,
         scannedAt: Date.now()
       };
     } catch (err) {

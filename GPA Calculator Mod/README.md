@@ -35,11 +35,14 @@ A small [Stratos](https://stratos.sidagrawal.com/) side-panel mod for tracking c
 ### Scan a grades photo
 1. Click **Choose photo** (or take a photo on supported devices).
 2. Click **Extract grades**.
-3. Review the detected courses and click **Add detected courses**.
+3. Review the detected GPA/courses and click **Add detected courses**.
+   - **Replace my courses** clears old saved entries first if your list has junk from an earlier scan.
+   - Detections are capped at 12 courses and deduplicated by course name, so repeated scans will not pile up 40+ entries.
 
 Notes:
 - Photo extraction is best-effort. Clear, cropped, well-lit images work best.
-- The first scan loads the OCR library (Tesseract.js) from a CDN, so it needs an internet connection.
+- The first scan loads the OCR library (Tesseract.js) from the jsDelivr CDN, so it needs an internet connection.
+- On load, invalid saved courses from older versions are removed automatically (a notice tells you how many).
 
 ### PowerSchool sync
 1. Sign into PowerSchool yourself in a Stratos tab.
