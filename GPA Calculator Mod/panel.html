@@ -280,7 +280,7 @@
         <div class="gpa-meta" id="gpaMeta">No courses yet</div>
       </div>
       <div class="summary-badge">
-        <span class="label">Credits</span>
+        <span class="label">GPA credits</span>
         <span class="value" id="totalCredits">0</span>
       </div>
     </div>
@@ -289,18 +289,21 @@
       <div class="section-header">
         <div>
           <h2 class="section-title">Add a course</h2>
-          <div class="section-sub">Courses are saved in this mod.</div>
+          <div class="section-sub">Wilton High School: 1.0 = full year, 0.5 = one semester. P earns credit but is excluded from GPA.</div>
         </div>
       </div>
       <form id="addForm" autocomplete="off">
         <div class="form-grid">
           <div class="field field-name">
             <label for="courseName">Course name</label>
-            <input type="text" id="courseName" maxlength="60" placeholder="e.g. Biology 101">
+            <input type="text" id="courseName" maxlength="60" placeholder="e.g. Biology">
           </div>
           <div class="field">
             <label for="courseCredits">Credits</label>
-            <input type="number" id="courseCredits" min="0.5" max="20" step="0.5" value="3" inputmode="decimal">
+            <select id="courseCredits">
+              <option value="1" selected>1.0 (full year)</option>
+              <option value="0.5">0.5 (semester)</option>
+            </select>
           </div>
           <div class="field field-grade">
             <label for="courseGrade">Grade</label>
@@ -315,7 +318,9 @@
               <option value="C-">C- (1.7)</option>
               <option value="D+">D+ (1.3)</option>
               <option value="D">D (1.0)</option>
+              <option value="D-">D- (0.7)</option>
               <option value="F">F (0.0)</option>
+              <option value="P">P (Pass, no GPA)</option>
             </select>
           </div>
         </div>
@@ -408,14 +413,16 @@
   </div>
 
   <script>
-    const GRADE_POINTS = {
+    // Wilton High School Program of Studies 2026-27 grading and credit system.
+    const LETTER_GPA = {
       'A': 4.0, 'A-': 3.7,
       'B+': 3.3, 'B': 3.0, 'B-': 2.7,
       'C+': 2.3, 'C': 2.0, 'C-': 1.7,
-      'D+': 1.3, 'D': 1.0,
+      'D+': 1.3, 'D': 1.0, 'D-': 0.7,
       'F': 0.0
     };
-    const VALID_GRADE_RE = /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|F)$/;
+    const VALID_GRADE_RE = /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|D-|F|P)$/;
+    const DEFAULT_CREDITS = 1;
     const MAX_DETECTED = 12;
 
     const HEADER_WORDS = new Set([
@@ -469,7 +476,7 @@
       powerschoolDetailsText: document.getElementById('powerschoolDetailsText')
     };
 
-    let state = { courses: [], gpa: '0.00', totalCredits: 0 };
+    let state = { courses: [], gpa: '0.00', totalCredits: 0, passCredits: 0 };
     let lastGpa = null;
     let selectedImageDataUrl = null;
     let detectedCourses = [];
@@ -511,11 +518,20 @@
       setTimeout(() => el.classList.remove('bump'), 180);
     }
 
+    function normalizeCredits(value) {
+      const raw = String(value ?? '').trim().toLowerCase();
+      if (raw === '0.5' || raw === '.5' || raw === '1/2' || raw === '\u00BD') return 0.5;
+      if (/^1\/2\b/.test(raw) || raw.startsWith('\u00BD')) return 0.5;
+      const n = parseFloat(raw);
+      return Number.isFinite(n) && n > 0 && n < 0.75 ? 0.5 : DEFAULT_CREDITS;
+    }
+
     function render(data) {
       const next = {
         courses: Array.isArray(data?.courses) ? data.courses : [],
         gpa: typeof data?.gpa === 'string' ? data.gpa : Number(data?.gpa ?? 0).toFixed(2),
-        totalCredits: Number(data?.totalCredits) || 0
+        totalCredits: Number(data?.totalCredits) || 0,
+        passCredits: Number(data?.passCredits) || 0
       };
       const gpaChanged = lastGpa !== null && lastGpa !== next.gpa;
       const creditsChanged = Number(state.totalCredits) !== Number(next.totalCredits);
@@ -524,13 +540,21 @@
 
       els.gpaScore.textContent = state.gpa;
       els.totalCredits.textContent = formatCredits(state.totalCredits);
-      els.gpaMeta.innerHTML = gpaLabel(state.gpa, state.courses.length);
+      els.gpaMeta.innerHTML = gpaLabel(state.gpa, state.courses.length) +
+        (state.passCredits > 0 ? ` &middot; ${escapeHtml(formatCredits(state.passCredits))} pass cr excluded` : '');
       els.courseCount.textContent = `${state.courses.length} course${state.courses.length === 1 ? '' : 's'}`;
       els.clearBtn.disabled = state.courses.length === 0;
       els.clearBtn.style.opacity = state.courses.length === 0 ? '0.55' : '1';
 
+      const notices = [];
       if (Number(data?.cleaned) > 0) {
-        els.cleanupNote.textContent = `Removed ${data.cleaned} invalid saved course${data.cleaned === 1 ? '' : 's'} from an earlier scan. Your real courses are still here.`;
+        notices.push(`Removed ${data.cleaned} invalid saved course${data.cleaned === 1 ? '' : 's'} from an earlier scan.`);
+      }
+      if (Number(data?.fixedCredits) > 0) {
+        notices.push(`Updated credits on ${data.fixedCredits} saved course${data.fixedCredits === 1 ? '' : 's'} to Wilton values (1.0 full year / 0.5 semester).`);
+      }
+      if (notices.length > 0) {
+        els.cleanupNote.textContent = notices.join(' ');
         els.cleanupNote.style.display = '';
       }
       if (gpaChanged) bump(els.gpaScore);
@@ -547,11 +571,12 @@
       }
       els.courseList.innerHTML = state.courses.map((course, index) => {
         const name = escapeHtml(course.name ?? '');
-        const credits = Number.isFinite(Number(course.credits)) ? Number(course.credits) : 3;
-        const grade = Object.prototype.hasOwnProperty.call(GRADE_POINTS, course.grade) ? course.grade : 'A';
-        const options = Object.keys(GRADE_POINTS)
-          .map((g) => `<option value="${g}" ${g === grade ? 'selected' : ''}>${g} (${GRADE_POINTS[g].toFixed(1)})</option>`)
-          .join('');
+        const credits = normalizeCredits(course.credits);
+        const grade = Object.prototype.hasOwnProperty.call(LETTER_GPA, course.grade) || course.grade === 'P'
+          ? course.grade : 'A';
+        const options = Object.keys(LETTER_GPA)
+          .map((g) => `<option value="${g}" ${g === grade ? 'selected' : ''}>${g} (${LETTER_GPA[g].toFixed(1)})</option>`)
+          .join('') + `<option value="P" ${grade === 'P' ? 'selected' : ''}>P (Pass, no GPA)</option>`;
         return `
           <div class="course-row" data-index="${index}">
             <div class="name-wrap">
@@ -560,7 +585,10 @@
             </div>
             <div class="credits-wrap">
               <label class="visually-hidden" for="credits-${index}">Credits</label>
-              <input id="credits-${index}" class="course-credits" type="number" min="0.5" max="20" step="0.5" value="${credits}" inputmode="decimal">
+              <select id="credits-${index}" class="course-credits">
+                <option value="1" ${credits === 1 ? 'selected' : ''}>1.0</option>
+                <option value="0.5" ${credits === 0.5 ? 'selected' : ''}>0.5</option>
+              </select>
             </div>
             <div class="grade-wrap">
               <label class="visually-hidden" for="grade-${index}">Grade</label>
@@ -576,7 +604,7 @@
     function readRow(row) {
       return {
         name: row.querySelector('.course-name').value.trim() || 'Untitled course',
-        credits: Math.min(20, Math.max(0.5, parseFloat(row.querySelector('.course-credits').value) || 3)),
+        credits: normalizeCredits(row.querySelector('.course-credits').value),
         grade: row.querySelector('.course-grade').value
       };
     }
@@ -710,8 +738,8 @@
       const lines = raw.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
       const byName = new Map();
 
-      const gradeRe = /(^|[^A-Za-z])([A-F])\s*([+\-\u2212]?)(?![A-Za-z])/gi;
-      const explicitCreditRe = /(\d(?:\.\d+)?)\s*(?:credits?|cr|hrs?|hours?|units?)\b/i;
+      const gradeRe = /(^|[^A-Za-z])([A-FP])\s*([+\-\u2212]?)(?![A-Za-z])/gi;
+      const explicitCreditRe = /(\d+(?:\.\d+)?|\.\d|\u00BD|1\/2)\s*(?:credits?|cr|hrs?|hours?|units?)\b/i;
 
       for (const line of lines) {
         if (line.length < 4 || line.length > 180) continue;
@@ -732,17 +760,15 @@
         const before = line.slice(0, picked.index).trim();
         const after = line.slice(picked.index + picked.token.length).trim();
 
-        let credits = 3;
+        let credits = DEFAULT_CREDITS;
         const explicit = line.match(explicitCreditRe);
         if (explicit) {
-          const n = parseFloat(explicit[1]);
-          if (Number.isFinite(n) && n >= 0.5 && n <= 20) credits = n;
+          credits = normalizeCredits(explicit[1]);
+        } else if (/\u00BD|1\/2|\b0?\.5\b|\bsemester\b/i.test(line)) {
+          credits = 0.5;
         } else {
-          const afterNum = after.match(/^(\d(?:\.\d+)?)\b/);
-          if (afterNum) {
-            const n = parseFloat(afterNum[1]);
-            if (Number.isFinite(n) && n >= 0.5 && n <= 6) credits = n;
-          }
+          const afterNum = after.match(/^(\u00BD|1\/2|\d+(?:\.\d+)?|\.\d)(?=\s|$)/);
+          if (afterNum) credits = normalizeCredits(afterNum[1]);
         }
 
         let name = before;
@@ -755,7 +781,7 @@
 
         byName.set(normalizeCourseName(name), {
           name,
-          credits: Math.min(20, Math.max(0.5, credits)),
+          credits,
           grade: picked.token
         });
       }
@@ -975,7 +1001,7 @@
       e.preventDefault();
       const course = {
         name: els.name.value.trim() || 'Untitled course',
-        credits: Math.min(20, Math.max(0.5, parseFloat(els.credits.value) || 3)),
+        credits: normalizeCredits(els.credits.value),
         grade: els.grade.value
       };
       send('add', course);

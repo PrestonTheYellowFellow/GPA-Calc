@@ -1,17 +1,23 @@
 // GPA Calculator mod for Stratos
 // https://stratos.sidagrawal.com/developers
 
-const GRADE_POINTS = {
+// Wilton High School Program of Studies 2026-27 grading scale.
+// Only A-F grades carry quality points; P (Pass) earns credit but is excluded from GPA.
+const LETTER_GPA = {
   'A': 4.0, 'A-': 3.7,
   'B+': 3.3, 'B': 3.0, 'B-': 2.7,
   'C+': 2.3, 'C': 2.0, 'C-': 1.7,
-  'D+': 1.3, 'D': 1.0,
+  'D+': 1.3, 'D': 1.0, 'D-': 0.7,
   'F': 0.0
 };
 
+// Wilton High School credit system: 1.0 = full year, 0.5 = one semester.
+const MIN_CREDITS = 0.5;
+const MAX_CREDITS = 1;
+const DEFAULT_CREDITS = 1;
 const MAX_COURSES = 30;
 const MAX_DETECTED = 12;
-const VALID_GRADE_RE = /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|F)$/;
+const VALID_GRADE_RE = /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|D-|F|P)$/;
 
 const HEADER_WORDS = new Set([
   'course', 'courses', 'class', 'classes', 'name', 'teacher', 'grade', 'grades',
@@ -51,17 +57,24 @@ const isJunkCourseName = (raw) => {
   return false;
 };
 
+const parseWlCredit = (value) => {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (raw === '1/2' || raw === '\u00BD' || raw === '0.5' || raw === '.5') return 0.5;
+  if (/^1\/2\b/.test(raw) || raw.startsWith('\u00BD')) return 0.5;
+  const n = parseFloat(raw.replace('\u00BD', '0.5'));
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_CREDITS;
+  return n < 0.75 ? 0.5 : 1;
+};
+
+const normalizeCredits = (value) => parseWlCredit(value);
+
 const normalizeCourse = (course) => {
   if (!course || typeof course !== 'object') return null;
   const name = String(course.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
   if (isJunkCourseName(name)) return null;
   const grade = normalizeGradeToken(course.grade);
   if (!grade) return null;
-  const rawCredits = Number(course.credits);
-  const credits = Number.isFinite(rawCredits) && rawCredits > 0
-    ? Math.min(20, Math.max(0.5, rawCredits))
-    : 3;
-  return { name, credits, grade };
+  return { name, credits: normalizeCredits(course.credits), grade };
 };
 
 const parseGpasFromText = (text) => {
@@ -107,8 +120,8 @@ const parseCoursesFromText = (text) => {
   const lines = raw.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const byName = new Map();
 
-  const gradeRe = /(^|[^A-Za-z])([A-F])\s*([+\-\u2212]?)(?![A-Za-z])/gi;
-  const explicitCreditRe = /(\d(?:\.\d+)?)\s*(?:credits?|cr|hrs?|hours?|units?)\b/i;
+  const gradeRe = /(^|[^A-Za-z])([A-FP])\s*([+\-\u2212]?)(?![A-Za-z])/gi;
+  const explicitCreditRe = /(\d+(?:\.\d+)?|\.\d|\u00BD|1\/2)\s*(?:credits?|cr|hrs?|hours?|units?)\b/i;
 
   for (const line of lines) {
     if (line.length < 4 || line.length > 180) continue;
@@ -130,17 +143,15 @@ const parseCoursesFromText = (text) => {
     const before = line.slice(0, picked.index).trim();
     const after = line.slice(picked.index + picked.token.length).trim();
 
-    let credits = 3;
+    let credits = DEFAULT_CREDITS;
     const explicit = line.match(explicitCreditRe);
     if (explicit) {
-      const n = parseFloat(explicit[1]);
-      if (Number.isFinite(n) && n >= 0.5 && n <= 20) credits = n;
+      credits = parseWlCredit(explicit[1]);
+    } else if (/\u00BD|1\/2|\b0?\.5\b|\bsemester\b/i.test(line)) {
+      credits = 0.5;
     } else {
-      const afterNum = after.match(/^(\d(?:\.\d+)?)\b/);
-      if (afterNum) {
-        const n = parseFloat(afterNum[1]);
-        if (Number.isFinite(n) && n >= 0.5 && n <= 6) credits = n;
-      }
+      const afterNum = after.match(/^(\u00BD|1\/2|\d+(?:\.\d+)?|\.\d)(?=\s|$)/);
+      if (afterNum) credits = parseWlCredit(afterNum[1]);
     }
 
     let name = before;
@@ -155,7 +166,7 @@ const parseCoursesFromText = (text) => {
     // Later lines usually hold the final grade; overwrite earlier matches for the same course.
     byName.set(normalizeCourseName(name), {
       name,
-      credits: Math.min(20, Math.max(0.5, credits)),
+      credits: normalizeCredits(credits),
       grade: picked.token
     });
   }
@@ -163,56 +174,73 @@ const parseCoursesFromText = (text) => {
   return Array.from(byName.values()).slice(0, MAX_DETECTED);
 };
 
+// WHS: only A-F letter grades are computed in the GPA. P earns credit but no quality points.
 const calculateGPA = (courses) => {
   let totalQualityPoints = 0;
   let totalCredits = 0;
+  let passCredits = 0;
 
   for (const course of courses) {
     const credits = Number(course.credits);
-    const gp = GRADE_POINTS[course.grade];
-    if (!Number.isFinite(credits) || credits <= 0 || gp === undefined) continue;
+    if (!Number.isFinite(credits) || credits <= 0) continue;
+    const gp = LETTER_GPA[course.grade];
+    if (gp === undefined) {
+      if (course.grade === 'P') passCredits += credits;
+      continue;
+    }
     totalQualityPoints += gp * credits;
     totalCredits += credits;
   }
 
   const gpa = totalCredits > 0 ? (totalQualityPoints / totalCredits).toFixed(2) : '0.00';
-  return { gpa, totalCredits: Number(totalCredits.toFixed(2)) };
+  return {
+    gpa,
+    totalCredits: Number(totalCredits.toFixed(2)),
+    passCredits: Number(passCredits.toFixed(2))
+  };
 };
 
 exports.activate = (stratos) => {
   let cleanedOnLoad = 0;
+  let fixedCreditsOnLoad = 0;
 
-  const getCourses = () => {
-    const saved = stratos.storage.get('gpaCourses');
-    if (!Array.isArray(saved)) return [];
+  const sanitize = (saved, countFixes) => {
     const clean = [];
     const seen = new Set();
-    for (const item of saved) {
+    let fixed = 0;
+    for (const item of Array.isArray(saved) ? saved : []) {
       const course = normalizeCourse(item);
       if (!course) continue;
       const key = normalizeCourseName(course.name);
       if (seen.has(key)) continue;
       seen.add(key);
+      if (countFixes && Number(item?.credits) !== course.credits) fixed++;
       clean.push(course);
     }
-    return clean;
+    return { clean, fixed };
   };
+
+  const getCourses = () => sanitize(stratos.storage.get('gpaCourses'), false).clean;
 
   const saveCourses = (courses) => {
     stratos.storage.set('gpaCourses', courses.slice(0, MAX_COURSES));
   };
 
-  // One-time cleanup of junk entries saved by earlier versions of the mod.
+  // One-time cleanup of junk entries and wrong credits saved by earlier versions.
   const initialSaved = stratos.storage.get('gpaCourses');
   if (Array.isArray(initialSaved) && initialSaved.length > 0) {
-    const clean = getCourses();
-    if (clean.length !== initialSaved.length) {
-      cleanedOnLoad = initialSaved.length - clean.length;
+    const { clean, fixed } = sanitize(initialSaved, true);
+    cleanedOnLoad = initialSaved.length - clean.length;
+    fixedCreditsOnLoad = fixed;
+    if (cleanedOnLoad > 0 || fixedCreditsOnLoad > 0) {
       saveCourses(clean);
+      const notices = [];
+      if (cleanedOnLoad > 0) notices.push(`Removed ${cleanedOnLoad} invalid saved course${cleanedOnLoad === 1 ? '' : 's'}`);
+      if (fixedCreditsOnLoad > 0) notices.push(`fixed credits on ${fixedCreditsOnLoad} course${fixedCreditsOnLoad === 1 ? '' : 's'} (1.0 full year / 0.5 semester)`);
       stratos.toast({
         type: 'info',
-        title: `Removed ${cleanedOnLoad} invalid saved course${cleanedOnLoad === 1 ? '' : 's'}`,
-        description: 'Old scan junk was cleaned up. Your real courses are still here.'
+        title: notices.join('; '),
+        description: 'Updated to Wilton High School credit and grading rules.'
       });
     }
   }
@@ -222,13 +250,15 @@ exports.activate = (stratos) => {
     return {
       courses,
       ...calculateGPA(courses),
-      cleaned: cleanedOnLoad
+      cleaned: cleanedOnLoad,
+      fixedCredits: fixedCreditsOnLoad
     };
   };
 
   const push = () => {
     const data = snapshot();
     cleanedOnLoad = 0;
+    fixedCreditsOnLoad = 0;
     stratos.panel.send('courses', data);
   };
 
@@ -236,6 +266,7 @@ exports.activate = (stratos) => {
   stratos.panel.on('list', () => {
     const data = snapshot();
     cleanedOnLoad = 0;
+    fixedCreditsOnLoad = 0;
     return data;
   });
 
@@ -291,7 +322,7 @@ exports.activate = (stratos) => {
     const courses = Array.from(byName.values()).slice(0, MAX_COURSES);
     saveCourses(courses);
     push();
-    return { ok: true, added, updated, removed: mode === 'replace' ? Math.max(0, previous.length - courses.length) : 0, total: courses.length };
+    return { ok: true, added, updated, removed: mode === 'replace' ? previous.length : 0, total: courses.length };
   });
 
   stratos.panel.on('update', ({ index, course } = {}) => {
@@ -335,13 +366,25 @@ exports.activate = (stratos) => {
         extracted = await stratos.page.run(String.raw`(() => {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const lower = (s) => norm(s).toLowerCase();
-  const validGrade = (g) => /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|F)$/.test(g);
+  const validGrade = (g) => /^(A|A-|B\+|B|B-|C\+|C|C-|D\+|D|D-|F|P)$/.test(g);
   const normName = (s) => lower(s).replace(/[^a-z0-9]+/g, ' ').trim();
+  const creditFromText = (value) => {
+    const s = lower(value);
+    if (!s) return null;
+    if (/\b(varies|none|n\/a)\b/.test(s)) return null;
+    if (/\u00BD|1\/2|\b0?\.5\b|\b1\s*semester\b|\bsemester\b/i.test(s)) return 0.5;
+    if (/\bfull[\s-]?year\b|\byear\b|\b1(?:\.0)?\b/.test(s)) return 1;
+    const m = s.match(/(\d+(?:\.\d+)?|\.\d)/);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isFinite(n) && n > 0 ? (n < 0.75 ? 0.5 : 1) : null;
+  };
 
   const gradeFromText = (value) => {
     const s = norm(value).replace(/\u2212/g, '-').toUpperCase();
     if (!s || s.length > 40) return null;
-    const m = s.match(/(^|[^A-Z])([ABCDF])\s*([+\-])?(?![A-Z])/);
+    if (s === 'P' || s === 'PASS') return 'P';
+    const m = s.match(/(^|[^A-Z])([A-F])\s*([+\-])?(?![A-Z])/);
     let token = m && validGrade(m[2] + (m[3] || '')) ? m[2] + (m[3] || '') : null;
 
     const pct = s.match(/(\d{1,3}(?:\.\d+)?)\s*%/);
@@ -442,9 +485,23 @@ exports.activate = (stratos) => {
     const rowText = lower(cellTexts.join(' '));
     if (junkRe.test(rowText) && !subjectRe.test(rowText)) continue;
 
+    let credits = null;
+    for (let i = cellTexts.length - 1; i >= 0; i--) {
+      if (i === gradeIndex) continue;
+      const t = cellTexts[i];
+      if (/\b(credit|credits|cr|duration|semester|year)\b|\u00BD|1\/2|^\s*(?:0?\.5|1(?:\.0)?)\s*$/i.test(t)) {
+        const c = creditFromText(t);
+        if (c !== null) { credits = c; break; }
+      }
+    }
+    if (credits === null) {
+      const rowTextAll = cellTexts.join(' ');
+      credits = /\b(?:1\s*semester|semester|\u00BD|1\/2|0?\.5)\b/i.test(rowTextAll) ? 0.5 : 1;
+    }
+
     const cleanName = name.slice(0, 60);
     const key = normName(cleanName);
-    if (key) byName.set(key, { name: cleanName, grade, credits: 3 });
+    if (key) byName.set(key, { name: cleanName, grade, credits });
   }
 
   return { gpas: gpas.slice(0, 6), courses: Array.from(byName.values()).slice(0, 12) };

@@ -1,13 +1,19 @@
 # GPA Calculator (Stratos Mod)
 
-A small [Stratos](https://stratos.sidagrawal.com/) side-panel mod for tracking courses and calculating GPA.
+A small [Stratos](https://stratos.sidagrawal.com/) side-panel mod for tracking courses and calculating GPA, aligned with the Wilton High School 2026-27 Program of Studies.
+
+## Grading and credit rules (Wilton High School)
+
+- **Credits:** `1.0` for a full-year course, `0.5` for a one-semester course. No 3-credit courses.
+- **Grades:** A (4.0), A- (3.7), B+ (3.3), B (3.0), B- (2.7), C+ (2.3), C (2.0), C- (1.7), D+ (1.3), D (1.0), D- (0.7), F (0.0), and P (Pass).
+- **Pass/No Record:** `P` earns course credit but is **excluded from the GPA** (only grades A through F are computed in the GPA). The panel shows pass credits separately.
 
 ## Features
 
-- **Course tracking:** add, edit, and remove courses (name, credits, grade).
-- **Instant GPA:** GPA and total credits update automatically and are saved in mod storage.
+- **Course tracking:** add, edit, and remove courses (name, 1.0/0.5 credits, grade).
+- **Instant GPA:** GPA and GPA credits update automatically and are saved in mod storage.
 - **Photo scan (best effort):** take/choose a photo of your grades and extract letter grades on-device using OCR.
-- **PowerSchool sync (best effort):** sign in to PowerSchool in a tab, open your grades/GPA page, then click **Sync from active tab** to detect GPA/courses from the page you’re already viewing.
+- **PowerSchool sync (best effort):** sign in to PowerSchool in a tab, open your grades/GPA page, then click **Sync from active tab** to detect GPA/courses from the page you're already viewing.
 - **Clean UI:** minimal side-panel design with subtle press animations and light/dark mode support.
 
 ## Files
@@ -42,12 +48,12 @@ A small [Stratos](https://stratos.sidagrawal.com/) side-panel mod for tracking c
 Notes:
 - Photo extraction is best-effort. Clear, cropped, well-lit images work best.
 - The first scan loads the OCR library (Tesseract.js) from the jsDelivr CDN, so it needs an internet connection.
-- On load, invalid saved courses from older versions are removed automatically (a notice tells you how many).
+- On load, invalid saved courses from older versions are removed automatically and wrong credit values (such as 3) are corrected to 1.0/0.5 (a notice tells you how many).
 
 ### PowerSchool sync
 1. Sign into PowerSchool yourself in a Stratos tab.
 2. Open the page where your GPA/grades are visible.
-3. Open this mod’s panel and click **Sync from active tab**.
+3. Open this mod's panel and click **Sync from active tab**.
 
 Notes:
 - This reads the active tab you are already viewing. It does **not** store your PowerSchool password.
