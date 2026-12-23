@@ -1,0 +1,66 @@
+# GPA Calculator (Stratos Mod)
+
+A small [Stratos](https://stratos.sidagrawal.com/) side-panel mod for tracking courses and calculating GPA.
+
+## Features
+
+- **Course tracking:** add, edit, and remove courses (name, credits, grade).
+- **Instant GPA:** GPA and total credits update automatically and are saved in mod storage.
+- **Photo scan (best effort):** take/choose a photo of your grades and extract letter grades on-device using OCR.
+- **PowerSchool sync (best effort):** sign in to PowerSchool in a tab, open your grades/GPA page, then click **Sync from active tab** to detect GPA/courses from the page you’re already viewing.
+- **Clean UI:** minimal side-panel design with subtle press animations and light/dark mode support.
+
+## Files
+
+- `mod.json` — mod manifest
+- `main.js` — Stratos mod logic (storage, panel messages, PowerSchool page read)
+- `panel.html` — side panel UI
+- `icon.svg` — panel icon
+
+## Install / Test in Stratos (Developer Mode)
+
+1. Open **Settings > Mods** in Stratos.
+2. Enable **Developer mode**.
+3. Click **Load folder…** and select this folder.
+4. Open the mod from the mods/puzzle panel, or press **Ctrl+Shift+G**.
+5. After making changes, click **Reload** in Developer mode.
+
+## How to use
+
+### Manual entry
+1. Enter a course name, credits, and grade.
+2. Click **Add course**.
+3. Edit or remove courses in the list. Your GPA updates automatically.
+
+### Scan a grades photo
+1. Click **Choose photo** (or take a photo on supported devices).
+2. Click **Extract grades**.
+3. Review the detected courses and click **Add detected courses**.
+
+Notes:
+- Photo extraction is best-effort. Clear, cropped, well-lit images work best.
+- The first scan loads the OCR library (Tesseract.js) from a CDN, so it needs an internet connection.
+
+### PowerSchool sync
+1. Sign into PowerSchool yourself in a Stratos tab.
+2. Open the page where your GPA/grades are visible.
+3. Open this mod’s panel and click **Sync from active tab**.
+
+Notes:
+- This reads the active tab you are already viewing. It does **not** store your PowerSchool password.
+- PowerSchool layouts vary by school/district, so detection may not work on every page. If it misses, use manual entry or photo scan.
+
+## Privacy
+
+- Course data is saved locally using Stratos mod storage (`stratos.storage`).
+- PowerSchool sync reads text from the active tab only when you click the sync button.
+- Photo OCR runs in the panel. The OCR library is downloaded from a CDN on first use.
+
+## Development notes
+
+- Built for Stratos mods (see the [Stratos mod developer guide](https://stratos.sidagrawal.com/developers)).
+- No build step required. The mod is plain HTML/CSS/JS.
+
+## License
+
+Add a license if you plan to publish/share this mod publicly.

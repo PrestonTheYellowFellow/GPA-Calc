@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GPA Calculator</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7fb;
+      --surface: #ffffff;
+      --surface-2: #f2f4f8;
+      --surface-3: #eef2f8;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #dbe1ea;
+      --accent: #4f6ef7;
+      --accent-hover: #435ed6;
+      --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+      --danger: #d9535e;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --radius: 12px;
+      --input-bg: #ffffff;
+      --focus: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --dur: 160ms;
+      --dur-slow: 220ms;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161a20;
+        --surface: #1e2430;
+        --surface-2: #252c39;
+        --surface-3: #2a3342;
+        --text: #edf2f7;
+        --muted: #a7b1c2;
+        --border: #343d4d;
+        --accent: #6b86ff;
+        --accent-hover: #7a93ff;
+        --danger: #f0717b;
+        --shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+        --input-bg: #1a202b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      line-height: 1.35;
+    }
+    .app {
+      max-width: 560px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    /* Summary */
+    .summary {
+      padding: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .gpa-score {
+      font-size: 40px;
+      font-weight: 750;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease);
+      transform-origin: left center;
+    }
+    .gpa-score.bump {
+      transform: scale(1.04);
+      opacity: 0.92;
+    }
+    .gpa-meta {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      transition: opacity var(--dur) var(--ease);
+    }
+    .summary-badge {
+      min-width: 72px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      text-align: center;
+      flex-shrink: 0;
+      transition: transform var(--dur) var(--ease), background-color var(--dur) var(--ease);
+    }
+    .summary-badge .label {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .summary-badge .value {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+      display: inline-block;
+      transition: transform var(--dur) var(--ease);
+    }
+    .summary-badge .value.bump { transform: translateY(-1px) scale(1.03); }
+
+    /* Sections */
+    .section { padding: 16px; }
+    .section-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .section-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Form */
+    .form-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(80px, 0.7fr) minmax(110px, 0.9fr);
+      gap: 10px;
+      align-items: end;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    input, select, button { font: inherit; }
+    input, select {
+      width: 100%;
+      min-width: 0;
+      padding: 10px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      outline: none;
+      transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+                  background-color var(--dur) var(--ease), transform var(--dur) var(--ease);
+    }
+    input::placeholder { color: #9aa3b2; }
+    input:hover, select:hover {
+      border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+    }
+    input:focus, select:focus {
+      border-color: color-mix(in srgb, var(--accent) 70%, white);
+      box-shadow: var(--focus);
+    }
+    input:active, select:active { transform: translateY(0); }
+
+    /* Buttons - minimal press animation */
+    .actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+      background: var(--surface-2);
+      color: var(--text);
+      transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+                  color var(--dur) var(--ease), transform var(--dur) var(--ease),
+                  box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease);
+      transform: translateY(0) scale(1);
+      will-change: transform;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .btn:hover {
+      background: var(--surface-3);
+    }
+    .btn:active {
+      transform: translateY(1px) scale(0.985);
+    }
+    .btn:focus-visible,
+    .icon-btn:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: none;
+      box-shadow: var(--focus);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      flex: 1;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:active { background: var(--accent-hover); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border-color: var(--border);
+      padding: 8px 10px;
+    }
+    .btn-ghost:hover {
+      color: var(--text);
+      background: var(--surface-2);
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+      transform: none;
+    }
+
+    /* Course list */
+    .course-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+    }
+    .course-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(78px, 0.7fr) minmax(110px, 0.9fr) auto;
+      gap: 8px;
+      align-items: center;
+      padding: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+                  transform var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease);
+      animation: rowIn 220ms var(--ease);
+    }
+    .course-row.removing {
+      opacity: 0;
+      transform: translateX(6px) scale(0.985);
+    }
+    @keyframes rowIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .course-row:hover {
+      border-color: color-mix(in srgb, var(--accent) 20%, var(--border));
+    }
+    .course-row input, .course-row select {
+      padding: 9px 10px;
+      background: var(--surface);
+    }
+    .icon-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      line-height: 1;
+      transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease),
+                  border-color var(--dur) var(--ease), transform var(--dur) var(--ease);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .icon-btn:hover {
+      color: var(--danger);
+      background: color-mix(in srgb, var(--danger) 10%, transparent);
+      border-color: color-mix(in srgb, var(--danger) 25%, transparent);
+    }
+    .icon-btn:active {
+      transform: scale(0.94);
+    }
+    .empty {
+      padding: 22px 14px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+      animation: fadeIn 180ms var(--ease);
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; } to { opacity: 1; }
+    }
+    .footer-note {
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    /* Scan section */
+    .scan-controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .file-input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 1px, 1px);
+      white-space: nowrap;
+      border: 0;
+    }
+    .file-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .scan-preview-wrap {
+      margin-top: 12px;
+      display: none;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .scan-preview-wrap.show { display: flex; }
+    .scan-preview {
+      width: 96px;
+      height: 96px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      flex-shrink: 0;
+      transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease);
+    }
+    .scan-preview:hover { transform: scale(1.01); }
+    .scan-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .scan-status {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+      min-height: 1.2em;
+      white-space: pre-wrap;
+      word-break: break-word;
+      transition: opacity var(--dur) var(--ease);
+    }
+    .scan-status[data-tone="error"] { color: var(--danger); }
+    .scan-status[data-tone="ok"] { color: #2f9e5f; }
+    @media (prefers-color-scheme: dark) {
+      .scan-status[data-tone="ok"] { color: #7bd69a; }
+    }
+    .detected {
+      margin-top: 12px;
+      display: none;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      animation: fadeIn 180ms var(--ease);
+    }
+    .detected.show { display: block; }
+    .detected-title {
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+    .detected-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      font-size: 11px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .chip strong { font-weight: 700; }
+    .detected-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-small { padding: 8px 10px; font-size: 12px; }
+    .raw-details {
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .raw-details summary {
+      cursor: pointer;
+      user-select: none;
+      padding: 2px 0;
+    }
+    .raw-details pre {
+      margin: 8px 0 0;
+      padding: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 140px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    /* Tiny inline spinner */
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      display: inline-block;
+      vertical-align: -2px;
+      margin-right: 6px;
+      animation: spin 700ms linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .visually-hidden {
+      position: absolute !important;
+      width: 1px; height: 1px;
+      padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(1px, 1px, 1px, 1px);
+      white-space: nowrap; border: 0;
+    }
+
+    @media (max-width: 560px) {
+      body { padding: 12px; }
+      .summary { padding: 16px; }
+      .gpa-score { font-size: 34px; }
+      .form-grid { grid-template-columns: 1fr 90px 110px; }
+      .form-grid .field-name { grid-column: 1 / -1; }
+      .course-row { grid-template-columns: 1fr 78px 100px auto; }
+      .course-row .name-wrap { grid-column: 1 / -1; }
+      .scan-preview-wrap { flex-direction: column; }
+      .scan-preview { width: 100%; height: 160px; }
+    }
+    @media (max-width: 420px) {
+      .form-grid { grid-template-columns: 1fr 1fr; }
+      .form-grid .field-name { grid-column: 1 / -1; }
+      .form-grid .field-grade { grid-column: 1 / -1; }
+      .course-row { grid-template-columns: 1fr 84px auto; }
+      .course-row .name-wrap { grid-column: 1 / -1; }
+      .course-row .grade-wrap { grid-column: 1 / 2; }
+      .course-row .credits-wrap { grid-column: 2 / 3; }
+      .course-row .remove-wrap { grid-column: 3 / 4; align-self: end; justify-self: end; }
+    }
+
+    /* Respect reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card summary" aria-live="polite">
+      <div>
+        <div class="eyebrow">Cumulative GPA</div>
+        <div class="gpa-score" id="gpaScore">0.00</div>
+        <div class="gpa-meta" id="gpaMeta">No courses yet</div>
+      </div>
+      <div class="summary-badge">
+        <span class="label">Credits</span>
+        <span class="value" id="totalCredits">0</span>
+      </div>
+    </div>
+
+    <div class="card section">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Add a course</h2>
+          <div class="section-sub">Courses are saved in this mod.</div>
+        </div>
+      </div>
+
+      <form id="addForm" autocomplete="off">
+        <div class="form-grid">
+          <div class="field field-name">
+            <label for="courseName">Course name</label>
+            <input type="text" id="courseName" maxlength="60" placeholder="e.g. Biology 101">
+          </div>
+          <div class="field">
+            <label for="courseCredits">Credits</label>
+            <input type="number" id="courseCredits" min="0.5" max="20" step="0.5" value="3" inputmode="decimal">
+          </div>
+          <div class="field field-grade">
+            <label for="courseGrade">Grade</label>
+            <select id="courseGrade">
+              <option value="A">A (4.0)</option>
+              <option value="A-">A- (3.7)</option>
+              <option value="B+">B+ (3.3)</option>
+              <option value="B">B (3.0)</option>
+              <option value="B-">B- (2.7)</option>
+              <option value="C+">C+ (2.3)</option>
+              <option value="C">C (2.0)</option>
+              <option value="C-">C- (1.7)</option>
+              <option value="D+">D+ (1.3)</option>
+              <option value="D">D (1.0)</option>
+              <option value="F">F (0.0)</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="addBtn">Add course</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card section">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">PowerSchool sync</h2>
+          <div class="section-sub">Sign in to PowerSchool in a tab, open your grades page, then sync.</div>
+        </div>
+      </div>
+
+      <div class="scan-controls">
+        <button type="button" class="btn btn-primary btn-small" id="powerschoolSyncBtn">Sync from active tab</button>
+      </div>
+      <div class="scan-status" id="powerschoolStatus" style="margin-top:10px;">
+        This reads the active tab you’re already viewing (no passwords stored).
+      </div>
+
+      <div class="detected" id="powerschoolResult">
+        <div class="detected-title" id="powerschoolTitle">Detected GPA</div>
+        <div class="detected-list" id="powerschoolGpaList"></div>
+        <div class="detected-actions" id="powerschoolActions" style="display:none;">
+          <button type="button" class="btn btn-primary btn-small" id="importPowerschoolCoursesBtn">Add detected courses</button>
+          <button type="button" class="btn btn-ghost btn-small" id="dismissPowerschoolBtn">Dismiss</button>
+        </div>
+        <details class="raw-details" id="powerschoolDetails">
+          <summary>Details</summary>
+          <pre id="powerschoolDetailsText"></pre>
+        </details>
+      </div>
+    </div>
+
+    <div class="card section">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Scan grades photo</h2>
+          <div class="section-sub">Take or choose a photo of your grades to detect them.</div>
+        </div>
+      </div>
+
+      <div class="scan-controls">
+        <input type="file" id="photoInput" class="file-input" accept="image/*" capture="environment">
+        <label for="photoInput" class="btn btn-ghost file-label" id="photoLabel">
+          <span aria-hidden="true">📷</span>
+          <span>Choose photo</span>
+        </label>
+        <button type="button" class="btn btn-primary btn-small" id="scanBtn" disabled>Extract grades</button>
+        <button type="button" class="btn btn-ghost btn-small" id="clearPhotoBtn" style="display:none;">Remove photo</button>
+      </div>
+
+      <div class="scan-preview-wrap" id="scanPreviewWrap">
+        <img id="scanPreview" class="scan-preview" alt="Selected grades photo preview">
+        <div class="scan-meta">
+          <div class="scan-status" id="scanStatus">Select a photo to get started.</div>
+          <div class="scan-status" style="margin-top:4px; font-size:11px; opacity:0.9;">
+            Scanning runs on-device in the panel. The OCR library is loaded from a CDN the first time you scan.
+          </div>
+        </div>
+      </div>
+
+      <div class="detected" id="detectedBox">
+        <div class="detected-title" id="detectedTitle">Detected courses</div>
+        <div class="detected-list" id="detectedList"></div>
+        <div class="detected-actions">
+          <button type="button" class="btn btn-primary btn-small" id="importDetectedBtn">Add detected courses</button>
+          <button type="button" class="btn btn-ghost btn-small" id="dismissDetectedBtn">Dismiss</button>
+        </div>
+        <details class="raw-details" id="rawDetails">
+          <summary>Show extracted text</summary>
+          <pre id="rawText"></pre>
+        </details>
+      </div>
+    </div>
+
+    <div class="card section">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Your courses</h2>
+          <div class="section-sub" id="courseCount">0 courses</div>
+        </div>
+        <button type="button" class="btn btn-ghost" id="clearBtn">Clear all</button>
+      </div>
+
+      <div class="course-list" id="courseList"></div>
+      <div class="footer-note">Tip: Ctrl+Shift+G toggles this panel.</div>
+    </div>
+  </div>
+
+  <script>
+    const GRADE_POINTS = {
+      'A': 4.0, 'A-': 3.7,
+      'B+': 3.3, 'B': 3.0, 'B-': 2.7,
+      'C+': 2.3, 'C': 2.0, 'C-': 1.7,
+      'D+': 1.3, 'D': 1.0,
+      'F': 0.0
+    };
+
+    const gradeOptions = Object.keys(GRADE_POINTS)
+      .map((g) => `<option value="${g}">${g} (${GRADE_POINTS[g].toFixed(1)})</option>`)
+      .join('');
+
+    const els = {
+      gpaScore: document.getElementById('gpaScore'),
+      gpaMeta: document.getElementById('gpaMeta'),
+      totalCredits: document.getElementById('totalCredits'),
+      courseList: document.getElementById('courseList'),
+      courseCount: document.getElementById('courseCount'),
+      addForm: document.getElementById('addForm'),
+      name: document.getElementById('courseName'),
+      credits: document.getElementById('courseCredits'),
+      grade: document.getElementById('courseGrade'),
+      clearBtn: document.getElementById('clearBtn'),
+      addBtn: document.getElementById('addBtn'),
+      photoInput: document.getElementById('photoInput'),
+      photoLabel: document.getElementById('photoLabel'),
+      scanBtn: document.getElementById('scanBtn'),
+      clearPhotoBtn: document.getElementById('clearPhotoBtn'),
+      scanPreviewWrap: document.getElementById('scanPreviewWrap'),
+      scanPreview: document.getElementById('scanPreview'),
+      scanStatus: document.getElementById('scanStatus'),
+      detectedBox: document.getElementById('detectedBox'),
+      detectedTitle: document.getElementById('detectedTitle'),
+      detectedList: document.getElementById('detectedList'),
+      importDetectedBtn: document.getElementById('importDetectedBtn'),
+      dismissDetectedBtn: document.getElementById('dismissDetectedBtn'),
+      rawDetails: document.getElementById('rawDetails'),
+      rawText: document.getElementById('rawText'),
+
+      powerschoolSyncBtn: document.getElementById('powerschoolSyncBtn'),
+      powerschoolStatus: document.getElementById('powerschoolStatus'),
+      powerschoolResult: document.getElementById('powerschoolResult'),
+      powerschoolTitle: document.getElementById('powerschoolTitle'),
+      powerschoolGpaList: document.getElementById('powerschoolGpaList'),
+      powerschoolActions: document.getElementById('powerschoolActions'),
+      importPowerschoolCoursesBtn: document.getElementById('importPowerschoolCoursesBtn'),
+      dismissPowerschoolBtn: document.getElementById('dismissPowerschoolBtn'),
+      powerschoolDetails: document.getElementById('powerschoolDetails'),
+      powerschoolDetailsText: document.getElementById('powerschoolDetailsText')
+    };
+
+    let state = { courses: [], gpa: '0.00', totalCredits: 0 };
+    let lastGpa = null;
+    let selectedImageDataUrl = null;
+    let detectedCourses = [];
+    let tesseractLoadPromise = null;
+    let powerschoolCourses = [];
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatCredits(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '0';
+      return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '').replace(/(\.\d*?)0+$/, '$1');
+    }
+
+    function gpaLabel(gpa, count) {
+      if (count === 0) return 'No courses yet';
+      const n = Number(gpa);
+      let letter = 'F range';
+      if (n >= 3.7) letter = 'A range';
+      else if (n >= 3.0) letter = 'B range';
+      else if (n >= 2.0) letter = 'C range';
+      else if (n >= 1.0) letter = 'D range';
+      return `${count} course${count === 1 ? '' : 's'} · ${letter}`;
+    }
+
+    function bump(el) {
+      if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      el.classList.remove('bump');
+      // force reflow to restart animation
+      void el.offsetWidth; // eslint-disable-line no-void
+      el.classList.add('bump');
+      setTimeout(() => el.classList.remove('bump'), 180);
+    }
+
+    function render(data) {
+      const next = {
+        courses: Array.isArray(data?.courses) ? data.courses : [],
+        gpa: typeof data?.gpa === 'string' ? data.gpa : Number(data?.gpa ?? 0).toFixed(2),
+        totalCredits: Number(data?.totalCredits) || 0
+      };
+
+      const gpaChanged = lastGpa !== null && lastGpa !== next.gpa;
+      const creditsChanged = Number(state.totalCredits) !== Number(next.totalCredits);
+      state = next;
+      lastGpa = next.gpa;
+
+      els.gpaScore.textContent = state.gpa;
+      els.totalCredits.textContent = formatCredits(state.totalCredits);
+      els.gpaMeta.textContent = gpaLabel(state.gpa, state.courses.length);
+      els.courseCount.textContent = `${state.courses.length} course${state.courses.length === 1 ? '' : 's'}`;
+      els.clearBtn.disabled = state.courses.length === 0;
+      els.clearBtn.style.opacity = state.courses.length === 0 ? '0.55' : '1';
+
+      if (gpaChanged) bump(els.gpaScore);
+      if (creditsChanged) bump(els.totalCredits);
+
+      // Avoid rebuilding the list while the user is editing a field (prevents focus loss).
+      const active = document.activeElement;
+      const editingRow = active && els.courseList.contains(active) && active.closest('.course-row');
+      if (editingRow) {
+        // Keep the summary in sync, but don't disrupt in-progress edits.
+        return;
+      }
+
+      if (state.courses.length === 0) {
+        els.courseList.innerHTML = '<div class="empty">No courses yet. Add one above or scan a grades photo.</div>';
+        return;
+      }
+
+      els.courseList.innerHTML = state.courses.map((course, index) => {
+        const name = escapeHtml(course.name ?? '');
+        const credits = Number.isFinite(Number(course.credits)) ? Number(course.credits) : 0;
+        const grade = Object.prototype.hasOwnProperty.call(GRADE_POINTS, course.grade) ? course.grade : 'A';
+        const options = Object.keys(GRADE_POINTS)
+          .map((g) => `<option value="${g}" ${g === grade ? 'selected' : ''}>${g} (${GRADE_POINTS[g].toFixed(1)})</option>`)
+          .join('');
+        return `
+          <div class="course-row" data-index="${index}">
+            <div class="name-wrap">
+              <label class="visually-hidden" for="name-${index}">Course name</label>
+              <input id="name-${index}" class="course-name" type="text" maxlength="60" value="${name}" placeholder="Course name">
+            </div>
+            <div class="credits-wrap">
+              <label class="visually-hidden" for="credits-${index}">Credits</label>
+              <input id="credits-${index}" class="course-credits" type="number" min="0.5" max="20" step="0.5" value="${credits}" inputmode="decimal">
+            </div>
+            <div class="grade-wrap">
+              <label class="visually-hidden" for="grade-${index}">Grade</label>
+              <select id="grade-${index}" class="course-grade">${options}</select>
+            </div>
+            <div class="remove-wrap">
+              <button type="button" class="icon-btn remove-btn" data-action="remove" aria-label="Remove course" title="Remove course">×</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function readRow(row) {
+      return {
+        name: row.querySelector('.course-name').value.trim() || 'Untitled course',
+        credits: Math.min(20, Math.max(0.5, parseFloat(row.querySelector('.course-credits').value) || 0)),
+        grade: row.querySelector('.course-grade').value
+      };
+    }
+
+    function hasStratos() {
+      return typeof stratos !== 'undefined' && stratos && typeof stratos.send === 'function' && typeof stratos.request === 'function';
+    }
+
+    function send(channel, data) {
+      // Panel -> main.js. Main persists and broadcasts state back.
+      if (!hasStratos()) {
+        setScanStatus('Stratos panel API unavailable. Open this mod inside Stratos.', 'error');
+        return false;
+      }
+      try {
+        stratos.send(channel, data);
+        return true;
+      } catch (err) {
+        console.error('stratos.send failed:', err);
+        setScanStatus('Could not talk to the mod. Try reloading the mod.', 'error');
+        return false;
+      }
+    }
+
+    async function request(channel, data) {
+      if (!hasStratos()) {
+        throw new Error('Stratos panel API unavailable. Open this mod inside Stratos.');
+      }
+      return stratos.request(channel, data);
+    }
+
+    function setScanStatus(message, tone) {
+      els.scanStatus.textContent = message;
+      if (tone) els.scanStatus.dataset.tone = tone;
+      else delete els.scanStatus.dataset.tone;
+    }
+
+    function setScanning(isScanning) {
+      els.scanBtn.disabled = isScanning || !selectedImageDataUrl;
+      els.photoInput.disabled = isScanning;
+      els.clearPhotoBtn.disabled = isScanning;
+      els.importDetectedBtn.disabled = isScanning;
+      els.scanBtn.innerHTML = isScanning
+        ? '<span class="spinner" aria-hidden="true"></span>Scanning…'
+        : 'Extract grades';
+    }
+
+    function setPowerschoolStatus(message, tone) {
+      els.powerschoolStatus.textContent = message;
+      if (tone) els.powerschoolStatus.dataset.tone = tone;
+      else delete els.powerschoolStatus.dataset.tone;
+    }
+
+    function setSyncing(isSyncing) {
+      els.powerschoolSyncBtn.disabled = isSyncing;
+      els.importPowerschoolCoursesBtn.disabled = isSyncing;
+      els.powerschoolSyncBtn.innerHTML = isSyncing
+        ? '<span class="spinner" aria-hidden="true"></span>Syncing…'
+        : 'Sync from active tab';
+    }
+
+    function resetPowerschoolResult() {
+      powerschoolCourses = [];
+      els.powerschoolResult.classList.remove('show');
+      els.powerschoolGpaList.innerHTML = '';
+      els.powerschoolActions.style.display = 'none';
+      els.powerschoolDetails.open = false;
+      els.powerschoolDetailsText.textContent = '';
+    }
+
+    function resetDetection() {
+      detectedCourses = [];
+      els.detectedBox.classList.remove('show');
+      els.detectedList.innerHTML = '';
+      els.rawText.textContent = '';
+      els.rawDetails.open = false;
+    }
+
+    function showDetected(courses, rawText) {
+      detectedCourses = Array.isArray(courses) ? courses : [];
+      els.rawText.textContent = rawText || '';
+
+      if (!detectedCourses.length) {
+        els.detectedTitle.textContent = 'No grades detected';
+        els.detectedList.innerHTML = '<span class="chip">Try a clearer photo, or add courses manually.</span>';
+        els.importDetectedBtn.style.display = 'none';
+        els.detectedBox.classList.add('show');
+        return;
+      }
+
+      els.detectedTitle.textContent = `Detected ${detectedCourses.length} course${detectedCourses.length === 1 ? '' : 's'}`;
+      els.detectedList.innerHTML = detectedCourses.map((c) => {
+        const name = escapeHtml(c.name);
+        const grade = escapeHtml(c.grade);
+        const credits = escapeHtml(formatCredits(c.credits));
+        return `<span class="chip"><strong>${grade}</strong> ${name} <span style="color:var(--muted)">${credits} cr</span></span>`;
+      }).join('');
+      els.importDetectedBtn.style.display = '';
+      els.detectedBox.classList.add('show');
+    }
+
+    function showPowerschoolResult(result) {
+      const gpas = Array.isArray(result?.gpas) ? result.gpas : [];
+      powerschoolCourses = Array.isArray(result?.courses) ? result.courses : [];
+
+      if (gpas.length === 0 && powerschoolCourses.length === 0) {
+        els.powerschoolTitle.textContent = 'No GPA found on this page';
+        els.powerschoolGpaList.innerHTML = '<span class="chip">Open your PowerSchool grades/GPA page, then try again.</span>';
+        els.powerschoolActions.style.display = 'none';
+      } else {
+        const primary = gpas[0];
+        els.powerschoolTitle.textContent = primary ? `Detected GPA: ${primary.value}` : 'Detected from PowerSchool page';
+        const chips = [];
+        for (const g of gpas) {
+          chips.push(`<span class="chip"><strong>${escapeHtml(g.value)}</strong> ${escapeHtml(g.label)}</span>`);
+        }
+        if (powerschoolCourses.length > 0) {
+          chips.push(`<span class="chip"><strong>${powerschoolCourses.length}</strong> course${powerschoolCourses.length === 1 ? '' : 's'} found</span>`);
+        }
+        els.powerschoolGpaList.innerHTML = chips.join('') || '<span class="chip">GPA detected.</span>';
+        els.powerschoolActions.style.display = 'flex';
+        els.importPowerschoolCoursesBtn.style.display = powerschoolCourses.length ? '' : 'none';
+      }
+
+      const details = [
+        result?.title ? `Page: ${result.title}` : null,
+        result?.url ? `URL: ${result.url}` : null,
+        gpas.length ? `GPAs: ${gpas.map((g) => `${g.label} = ${g.value}`).join(', ')}` : 'GPAs: none detected',
+        powerschoolCourses.length ? `Courses detected: ${powerschoolCourses.length}` : 'Courses detected: none'
+      ].filter(Boolean).join('\n');
+      els.powerschoolDetailsText.textContent = details;
+      els.powerschoolResult.classList.add('show');
+    }
+
+    // --- Image handling ---
+    function readFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read the selected image.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function loadImage(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Could not load the selected image.'));
+        img.src = dataUrl;
+      });
+    }
+
+    async function prepareImageForOcr(dataUrl) {
+      // Resize/compress large photos for faster OCR.
+      const img = await loadImage(dataUrl);
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const width = Math.max(1, Math.round((img.width || 1) * scale));
+      const height = Math.max(1, Math.round((img.height || 1) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return dataUrl;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      return canvas.toDataURL('image/jpeg', 0.92);
+    }
+
+    // --- OCR (Tesseract.js loaded on demand) ---
+    function loadTesseract() {
+      if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
+        return Promise.resolve(window.Tesseract);
+      }
+      if (tesseractLoadPromise) return tesseractLoadPromise;
+
+      tesseractLoadPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+        script.async = true;
+        script.crossOrigin = 'anonymous';
+        script.onload = () => {
+          if (window.Tesseract && typeof window.Tesseract.recognize === 'function') resolve(window.Tesseract);
+          else reject(new Error('OCR library loaded but was unavailable.'));
+        };
+        script.onerror = () => reject(new Error('Could not load the OCR library. Check your connection and try again.'));
+        document.head.appendChild(script);
+      }).catch((err) => {
+        tesseractLoadPromise = null; // allow retry
+        throw err;
+      });
+
+      return tesseractLoadPromise;
+    }
+
+    function normalizeGradeToken(token) {
+      if (!token) return null;
+      let t = String(token).trim().toUpperCase();
+      t = t.replace(/\u2212/g, '-'); // unicode minus
+      t = t.replace(/[^A-F0-9+\-]/g, '');
+      if (t === '0' || t === 'O') return null; // common OCR noise
+      // Fix common OCR confusions: B0 -> B in some OCR outputs.
+      t = t.replace(/^([ABCDF])0$/, '');
+      if (Object.prototype.hasOwnProperty.call(GRADE_POINTS, t)) return t;
+      return null;
+    }
+
+    function parseCoursesFromText(text) {
+      const raw = String(text || '').replace(/\r/g, '');
+      const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+      const found = [];
+
+      const gradeRe = /(?<![A-Z])([ABCDF])\s*([+\-\u2212])?(?![A-Z])/gi;
+      const explicitCreditRe = /(\d(?:\.\d+)?)\s*(?:credits?|cr|hrs?|hours?|units?)\b/i;
+
+      for (const line of lines) {
+        // Skip lines that look like GPA summary lines to avoid double-counting.
+        if (/\b(cumulative|total|overall|term|semester)\b.*\b(gpa|grade point)\b/i.test(line)) continue;
+        if (/\bgpa\b\s*[:=]?\s*\d/i.test(line) && !/\b[A-F][+\-]?\b/.test(line.replace(/GPA/ig, ''))) continue;
+
+        // Collect grades on the line
+        const grades = [];
+        let m;
+        gradeRe.lastIndex = 0;
+        while ((m = gradeRe.exec(line)) !== null) {
+          const token = normalizeGradeToken((m[1] || '') + (m[2] || ''));
+          if (token) grades.push({ token, index: m.index, raw: m[0] });
+        }
+        if (grades.length === 0) continue;
+
+        // Heuristic: use the last grade on the line (common in transcript tables: name ... credits ... grade)
+        const picked = grades[grades.length - 1];
+
+        // Find a credit number (prefer one explicitly labeled; else a plausible number near grade)
+        let credits = 3;
+        const explicit = line.match(explicitCreditRe);
+        if (explicit) {
+          const n = parseFloat(explicit[1]);
+          if (Number.isFinite(n) && n >= 0.5 && n <= 20) credits = n;
+        } else {
+          // Look for a number before the grade that could be credits.
+          const before = line.slice(0, picked.index);
+          const nums = [...before.matchAll(/(?<!\d)(\d(?:\.\d+)?)(?!\d)/g)]
+            .map((x) => ({ value: parseFloat(x[1]), index: x.index || 0, raw: x[1] }));
+          const plausible = nums.filter((n) => Number.isFinite(n.value) && n.value >= 0.5 && n.value <= 12);
+          if (plausible.length > 0) {
+            credits = plausible[plausible.length - 1].value;
+          }
+        }
+
+        // Build a name by stripping the grade/credit/points noise from the line.
+        let name = line;
+        // Remove the picked grade token at the end-ish
+        name = name.replace(new RegExp(`\\b${picked.token.replace('+', '\\+')}\\b(?=[^A-Za-z]*$)`), ' ');
+        name = name.replace(/\b(grade|credits?|cr|hrs?|hours?|units?|points?)\b/gi, ' ');
+        name = name.replace(/(?<!\d)(\d+\.\d+)(?!\d)/g, (s) => {
+          const n = parseFloat(s);
+          // keep numbers that might be part of course names? rare; drop decimals that look like GPA/points
+          if (n <= 12) return ' ';
+          return ' ';
+        });
+        name = name.replace(/(?<!\d)(\d{1,2})(?!\d)/g, (s) => {
+          const n = parseInt(s, 10);
+          // drop small integers that are likely credits/semester markers; keep larger course numbers if attached to letters
+          if (n <= 20) return ' ';
+          return s;
+        });
+        name = name.replace(/[^A-Za-z0-9&'().\- ]+/g, ' ');
+        name = name.replace(/\s+/g, ' ').trim();
+        // If we stripped too much, fall back to a generic name.
+        if (name.length < 2) name = `Scanned course ${found.length + 1}`;
+        if (name.length > 60) name = name.slice(0, 60).trim();
+
+        found.push({
+          name,
+          credits: Math.min(20, Math.max(0.5, credits)),
+          grade: picked.token
+        });
+      }
+
+      // Deduplicate obvious repeats
+      const seen = new Set();
+      const unique = [];
+      for (const c of found) {
+        const key = `${c.name.toLowerCase()}|${c.grade}|${c.credits}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push(c);
+      }
+      return unique.slice(0, 30);
+    }
+
+    async function scanSelectedPhoto() {
+      if (!selectedImageDataUrl) return;
+      resetDetection();
+      setScanning(true);
+      setScanStatus('Loading OCR… (first time may take a moment)', null);
+
+      try {
+        const Tesseract = await loadTesseract();
+        setScanStatus('Reading the photo…', null);
+        const imageForOcr = await prepareImageForOcr(selectedImageDataUrl);
+
+        const result = await Tesseract.recognize(imageForOcr, 'eng', {
+          logger: (m) => {
+            if (m && typeof m.progress === 'number' && m.status) {
+              const pct = Math.round(m.progress * 100);
+              const label = m.status === 'recognizing text' ? 'Reading text'
+                : m.status === 'loading language traineddata' ? 'Loading language data'
+                : m.status.replace(/[_-]+/g, ' ');
+              setScanStatus(`${label}… ${pct}%`, null);
+            }
+          }
+        });
+
+        const text = (result && result.data && typeof result.data.text === 'string') ? result.data.text : '';
+        const courses = parseCoursesFromText(text);
+
+        if (courses.length > 0) {
+          setScanStatus(`Found ${courses.length} possible course${courses.length === 1 ? '' : 's'}. Review and add them below.`, 'ok');
+        } else {
+          setScanStatus('No clear grades were found. You can try a clearer/cropped photo, or add courses manually.', 'error');
+        }
+        showDetected(courses, text.trim());
+      } catch (err) {
+        console.error('Scan failed:', err);
+        const msg = (err && err.message) ? err.message : 'Something went wrong while scanning.';
+        setScanStatus(msg, 'error');
+        showDetected([], '');
+      } finally {
+        setScanning(false);
+      }
+    }
+
+    // --- Wire up events ---
+
+    // Initial load from main.js
+    if (hasStratos()) {
+      request('list').then(render).catch((err) => {
+        console.error('Failed to load course list:', err);
+        render({ courses: [], gpa: '0.00', totalCredits: 0 });
+        setScanStatus('Could not load saved courses. Try reloading the mod.', 'error');
+      });
+      stratos.on('courses', render);
+    } else {
+      render({ courses: [], gpa: '0.00', totalCredits: 0 });
+      setScanStatus('Panel API unavailable. Open this mod inside Stratos.', 'error');
+      setPowerschoolStatus('Panel API unavailable. Open this mod inside Stratos.', 'error');
+    }
+
+    els.addForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const course = {
+        name: els.name.value.trim() || 'Untitled course',
+        credits: Math.min(20, Math.max(0.5, parseFloat(els.credits.value) || 0)),
+        grade: els.grade.value
+      };
+      send('add', course);
+      els.name.value = '';
+      els.name.focus();
+    });
+
+    els.courseList.addEventListener('change', (e) => {
+      const row = e.target.closest('.course-row');
+      if (!row) return;
+      const index = Number(row.dataset.index);
+      if (!Number.isInteger(index)) return;
+      send('update', { index, course: readRow(row) });
+    });
+
+    els.courseList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action="remove"]');
+      if (!btn) return;
+      const row = btn.closest('.course-row');
+      if (!row) return;
+      const index = Number(row.dataset.index);
+      if (!Number.isInteger(index)) return;
+
+      // Small local removal animation before the authoritative state comes back.
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        row.classList.add('removing');
+        setTimeout(() => send('remove', index), 120);
+      } else {
+        send('remove', index);
+      }
+    });
+
+    els.clearBtn.addEventListener('click', () => {
+      if (state.courses.length === 0) return;
+      if (!confirm('Clear all courses?')) return;
+      send('clear');
+    });
+
+    // Photo/scan events
+    els.photoInput.addEventListener('change', async () => {
+      const file = els.photoInput.files && els.photoInput.files[0];
+      resetDetection();
+      if (!file) {
+        selectedImageDataUrl = null;
+        els.scanPreviewWrap.classList.remove('show');
+        els.clearPhotoBtn.style.display = 'none';
+        els.scanBtn.disabled = true;
+        setScanStatus('Select a photo to get started.');
+        return;
+      }
+
+      if (!file.type || !file.type.startsWith('image/')) {
+        setScanStatus('Please choose an image file.', 'error');
+        return;
+      }
+
+      try {
+        setScanStatus('Loading photo…');
+        const dataUrl = await readFileAsDataUrl(file);
+        selectedImageDataUrl = dataUrl;
+        els.scanPreview.src = dataUrl;
+        els.scanPreviewWrap.classList.add('show');
+        els.clearPhotoBtn.style.display = '';
+        els.scanBtn.disabled = false;
+        setScanStatus('Photo ready. Press “Extract grades” to scan it.', null);
+      } catch (err) {
+        console.error(err);
+        selectedImageDataUrl = null;
+        els.scanBtn.disabled = true;
+        setScanStatus('Could not load that photo. Try another image.', 'error');
+      }
+    });
+
+    els.scanBtn.addEventListener('click', scanSelectedPhoto);
+
+    els.clearPhotoBtn.addEventListener('click', () => {
+      selectedImageDataUrl = null;
+      els.photoInput.value = '';
+      els.scanPreview.removeAttribute('src');
+      els.scanPreviewWrap.classList.remove('show');
+      els.clearPhotoBtn.style.display = 'none';
+      els.scanBtn.disabled = true;
+      resetDetection();
+      setScanStatus('Select a photo to get started.');
+    });
+
+    els.importDetectedBtn.addEventListener('click', () => {
+      if (!detectedCourses.length) return;
+      // Send as a batch (main handles addMany) to avoid N broadcasts.
+      send('addMany', detectedCourses);
+      setScanStatus(`Added ${detectedCourses.length} detected course${detectedCourses.length === 1 ? '' : 's'}. Review them in your list.`, 'ok');
+      resetDetection();
+    });
+
+    els.dismissDetectedBtn.addEventListener('click', () => {
+      resetDetection();
+      if (selectedImageDataUrl) setScanStatus('Detected results dismissed. You can scan again.', null);
+    });
+
+    // PowerSchool sync (reads the active tab via main.js / Stratos page API)
+    els.powerschoolSyncBtn.addEventListener('click', async () => {
+      resetPowerschoolResult();
+      setSyncing(true);
+      setPowerschoolStatus('Reading the active tab…', null);
+      try {
+        const result = await stratos.request('syncPowerSchool');
+        if (!result || !result.ok) {
+          setPowerschoolStatus((result && result.error) || 'Could not read the active tab.', 'error');
+          return;
+        }
+
+        const gpas = Array.isArray(result.gpas) ? result.gpas : [];
+        const courses = Array.isArray(result.courses) ? result.courses : [];
+        if (gpas.length === 0 && courses.length === 0) {
+          setPowerschoolStatus('No GPA found on this page. Open your PowerSchool grades page (where GPA is visible) and try again.', 'error');
+        } else {
+          const primary = gpas[0];
+          setPowerschoolStatus(primary
+            ? `Found ${primary.label}: ${primary.value}${courses.length ? ` and ${courses.length} course${courses.length === 1 ? '' : 's'}` : ''}.`
+            : `Found ${courses.length} course${courses.length === 1 ? '' : 's'} on this page.`, 'ok');
+        }
+        showPowerschoolResult(result);
+      } catch (err) {
+        console.error('PowerSchool sync failed:', err);
+        setPowerschoolStatus('Sync failed. Make sure the mod is reloaded and try again.', 'error');
+      } finally {
+        setSyncing(false);
+      }
+    });
+
+    els.importPowerschoolCoursesBtn.addEventListener('click', () => {
+      if (!powerschoolCourses.length) return;
+      send('addMany', powerschoolCourses);
+      setPowerschoolStatus(`Added ${powerschoolCourses.length} detected course${powerschoolCourses.length === 1 ? '' : 's'} to your list.`, 'ok');
+      // Keep the GPA result visible, but clear the course-import action.
+      els.importPowerschoolCoursesBtn.style.display = 'none';
+      powerschoolCourses = [];
+    });
+
+    els.dismissPowerschoolBtn.addEventListener('click', () => {
+      resetPowerschoolResult();
+      setPowerschoolStatus('Result dismissed.', null);
+    });
+  </script>
+</body>
+</html>
