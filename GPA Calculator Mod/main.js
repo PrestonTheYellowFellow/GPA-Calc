@@ -28,6 +28,11 @@ const HEADER_WORDS = new Set([
 ]);
 
 const JUNK_NAME_RE = /\b(gpa|grade point|attendance|absent|absences|tardy|tardies|grade scale|legend|citizenship|honor roll|total credits|credit hours|transcript|report card)\b/i;
+// Non-course schedule slots at Wilton High School (not graded, excluded from GPA).
+// Deliberately narrow so real courses like "Independent Study" are kept.
+const NON_COURSE_RE = /\b(study\s*halls?|frees?|free\s*(?:periods?|blocks?|slots?|time)|open\s*periods?|unassigned|unscheduled|homeroom|lunch)\b/i;
+const BARE_STUDY_RE = /^study(?:\s*\d+)?$/i;
+const isNonCourse = (name) => NON_COURSE_RE.test(String(name || '')) || BARE_STUDY_RE.test(String(name || '').trim());
 const SUBJECT_HINT_RE = /\b(english|math|science|history|biology|chemistry|physics|art|music|spanish|french|algebra|geometry|calculus|government|economics|pe|health|writing|literature|social studies|statistics|computer|technology|drama|band|choir|latin|german|chinese|psychology|geography|earth|environmental|accounting|business|journalism|debate|robotics|engineering|ap|ib|honors|world|american)\b/i;
 // Matches UTF-8 text that was decoded as Windows-1252 (double-encoded mojibake).
 const MOJIBAKE_RE = /[\uFFFD]|\u00E2\u20AC|\u00C3\u2014|\u00C2\u00B7|\u00F0\u0178/;
@@ -45,7 +50,7 @@ const isJunkCourseName = (raw) => {
   const name = String(raw || '').trim().replace(/\s+/g, ' ');
   if (!name || name.length < 2 || name.length > 60) return true;
   if (MOJIBAKE_RE.test(name)) return true;
-  if (JUNK_NAME_RE.test(name)) return true;
+  if (JUNK_NAME_RE.test(name) || isNonCourse(name)) return true;
   if (SUBJECT_HINT_RE.test(name)) return false;
 
   if (/^[0-9.\s%+\-]+$/.test(name)) return true;
@@ -125,7 +130,7 @@ const parseCoursesFromText = (text) => {
 
   for (const line of lines) {
     if (line.length < 4 || line.length > 180) continue;
-    if (JUNK_NAME_RE.test(line) || /\bgpa\b/i.test(line)) continue;
+    if (JUNK_NAME_RE.test(line) || isNonCourse(line) || /\bgpa\b/i.test(line)) continue;
 
     const words = line.split(/\s+/).filter(Boolean);
     if (words.every((w) => HEADER_WORDS.has(w.toLowerCase()))) continue;
@@ -203,12 +208,15 @@ const calculateGPA = (courses) => {
 exports.activate = (stratos) => {
   let cleanedOnLoad = 0;
   let fixedCreditsOnLoad = 0;
+  let removedNonCoursesOnLoad = 0;
 
   const sanitize = (saved, countFixes) => {
     const clean = [];
     const seen = new Set();
     let fixed = 0;
+    let nonCourses = 0;
     for (const item of Array.isArray(saved) ? saved : []) {
+      if (countFixes && isNonCourse(item?.name)) nonCourses++;
       const course = normalizeCourse(item);
       if (!course) continue;
       const key = normalizeCourseName(course.name);
@@ -217,7 +225,7 @@ exports.activate = (stratos) => {
       if (countFixes && Number(item?.credits) !== course.credits) fixed++;
       clean.push(course);
     }
-    return { clean, fixed };
+    return { clean, fixed, nonCourses };
   };
 
   const getCourses = () => sanitize(stratos.storage.get('gpaCourses'), false).clean;
@@ -226,21 +234,26 @@ exports.activate = (stratos) => {
     stratos.storage.set('gpaCourses', courses.slice(0, MAX_COURSES));
   };
 
-  // One-time cleanup of junk entries and wrong credits saved by earlier versions.
+  // One-time cleanup of junk entries, study halls/frees, and wrong credits.
   const initialSaved = stratos.storage.get('gpaCourses');
   if (Array.isArray(initialSaved) && initialSaved.length > 0) {
-    const { clean, fixed } = sanitize(initialSaved, true);
+    const { clean, fixed, nonCourses } = sanitize(initialSaved, true);
     cleanedOnLoad = initialSaved.length - clean.length;
     fixedCreditsOnLoad = fixed;
+    removedNonCoursesOnLoad = nonCourses;
     if (cleanedOnLoad > 0 || fixedCreditsOnLoad > 0) {
       saveCourses(clean);
       const notices = [];
-      if (cleanedOnLoad > 0) notices.push(`Removed ${cleanedOnLoad} invalid saved course${cleanedOnLoad === 1 ? '' : 's'}`);
+      if (removedNonCoursesOnLoad > 0) {
+        notices.push(`Removed ${removedNonCoursesOnLoad} study hall/free entr${removedNonCoursesOnLoad === 1 ? 'y' : 'ies'}`);
+      }
+      const otherRemoved = Math.max(0, cleanedOnLoad - removedNonCoursesOnLoad);
+      if (otherRemoved > 0) notices.push(`removed ${otherRemoved} invalid saved course${otherRemoved === 1 ? '' : 's'}`);
       if (fixedCreditsOnLoad > 0) notices.push(`fixed credits on ${fixedCreditsOnLoad} course${fixedCreditsOnLoad === 1 ? '' : 's'} (1.0 full year / 0.5 semester)`);
       stratos.toast({
         type: 'info',
         title: notices.join('; '),
-        description: 'Updated to Wilton High School credit and grading rules.'
+        description: 'Study halls and frees are not courses and do not affect GPA.'
       });
     }
   }
@@ -251,7 +264,8 @@ exports.activate = (stratos) => {
       courses,
       ...calculateGPA(courses),
       cleaned: cleanedOnLoad,
-      fixedCredits: fixedCreditsOnLoad
+      fixedCredits: fixedCreditsOnLoad,
+      removedNonCourses: removedNonCoursesOnLoad
     };
   };
 
@@ -259,6 +273,7 @@ exports.activate = (stratos) => {
     const data = snapshot();
     cleanedOnLoad = 0;
     fixedCreditsOnLoad = 0;
+    removedNonCoursesOnLoad = 0;
     stratos.panel.send('courses', data);
   };
 
@@ -267,11 +282,15 @@ exports.activate = (stratos) => {
     const data = snapshot();
     cleanedOnLoad = 0;
     fixedCreditsOnLoad = 0;
+    removedNonCoursesOnLoad = 0;
     return data;
   });
 
   // Panel sends updates (fire-and-forget); we persist and broadcast back.
   stratos.panel.on('add', (course) => {
+    if (isNonCourse(course?.name)) {
+      return { ok: false, error: 'Study halls and frees are not courses and are not counted in GPA.' };
+    }
     const clean = normalizeCourse(course);
     if (!clean) return { ok: false, error: 'Enter a real course name and a valid grade.' };
     const courses = getCourses();
@@ -288,7 +307,9 @@ exports.activate = (stratos) => {
 
     const incoming = [];
     const seenIncoming = new Set();
+    let skippedNonCourses = 0;
     for (const item of items.slice(0, MAX_DETECTED)) {
+      if (isNonCourse(item?.name)) { skippedNonCourses++; continue; }
       const clean = normalizeCourse(item);
       if (!clean) continue;
       const key = normalizeCourseName(clean.name);
@@ -322,10 +343,11 @@ exports.activate = (stratos) => {
     const courses = Array.from(byName.values()).slice(0, MAX_COURSES);
     saveCourses(courses);
     push();
-    return { ok: true, added, updated, removed: mode === 'replace' ? previous.length : 0, total: courses.length };
+    return { ok: true, added, updated, skipped: skippedNonCourses, removed: mode === 'replace' ? previous.length : 0, total: courses.length };
   });
 
   stratos.panel.on('update', ({ index, course } = {}) => {
+    if (isNonCourse(course?.name)) return;
     const courses = getCourses();
     if (!Number.isInteger(index) || index < 0 || index >= courses.length) return;
     const clean = normalizeCourse(course);
@@ -408,11 +430,13 @@ exports.activate = (stratos) => {
 
   const isLikelyHeader = (s) => /^(course|class|name|teacher|expression|exp|term|q1|q2|q3|q4|s1|s2|y1|t1|t2|t3|t4|absences|tardies|grade|final|semester|year|credit|credits|cr|hrs|hours|units|percent|score|points|period|section|room)$/i.test(norm(s));
   const junkRe = /\b(gpa|grade point|attendance|absent|absences|tardy|tardies|legend|grade scale|citizenship|honor roll|transcript|report card|total credits|credit hours)\b/i;
+  const nonCourseRe = /\b(study\s*halls?|frees?|free\s*(?:periods?|blocks?|slots?|time)|open\s*periods?|unassigned|unscheduled|homeroom|lunch)\b/i;
+  const isNonCourse = (s) => nonCourseRe.test(String(s || '')) || /^study(?:\s*\d+)?$/i.test(lower(s));
   const subjectRe = /\b(english|math|science|history|biology|chemistry|physics|art|music|spanish|french|algebra|geometry|calculus|government|economics|pe|health|writing|literature|social studies|statistics|computer|drama|band|choir|latin|german|chinese|psychology|geography|earth|accounting|business|ap|ib|honors)\b/i;
   const isJunkName = (s) => {
     const t = lower(s);
     if (!t || t.length < 2 || t.length > 60) return true;
-    if (junkRe.test(t)) return true;
+    if (junkRe.test(t) || isNonCourse(t)) return true;
     if (subjectRe.test(t)) return false;
     if (/^[0-9.\s%]+$/.test(t)) return true;
     if (isLikelyHeader(t)) return true;
@@ -483,7 +507,7 @@ exports.activate = (stratos) => {
 
     if (!name || nameScore < 2) continue;
     const rowText = lower(cellTexts.join(' '));
-    if (junkRe.test(rowText) && !subjectRe.test(rowText)) continue;
+    if ((junkRe.test(rowText) || isNonCourse(rowText)) && !subjectRe.test(rowText)) continue;
 
     let credits = null;
     for (let i = cellTexts.length - 1; i >= 0; i--) {

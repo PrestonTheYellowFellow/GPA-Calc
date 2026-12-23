@@ -289,7 +289,7 @@
       <div class="section-header">
         <div>
           <h2 class="section-title">Add a course</h2>
-          <div class="section-sub">Wilton High School: 1.0 = full year, 0.5 = one semester. P earns credit but is excluded from GPA.</div>
+          <div class="section-sub">Wilton High School: 1.0 = full year, 0.5 = one semester. P earns credit but is excluded from GPA. Study halls and frees are not courses.</div>
         </div>
       </div>
       <form id="addForm" autocomplete="off">
@@ -327,6 +327,7 @@
         <div class="actions">
           <button type="submit" class="btn btn-primary" id="addBtn">Add course</button>
         </div>
+        <div class="scan-status" id="addStatus" style="margin-top:8px;"></div>
       </form>
     </div>
 
@@ -433,6 +434,14 @@
       'attendance', 'total'
     ]);
     const JUNK_NAME_RE = /\b(gpa|grade point|attendance|absent|absences|tardy|tardies|grade scale|legend|citizenship|honor roll|total credits|credit hours|transcript|report card)\b/i;
+    // Non-course schedule slots at Wilton High School (not graded, excluded from GPA).
+    // Deliberately narrow so real courses like "Independent Study" are kept.
+    const NON_COURSE_RE = /\b(study\s*halls?|frees?|free\s*(?:periods?|blocks?|slots?|time)|open\s*periods?|unassigned|unscheduled|homeroom|lunch)\b/i;
+    const BARE_STUDY_RE = /^study(?:\s*\d+)?$/i;
+    function isNonCourse(name) {
+      const s = String(name || '').trim();
+      return NON_COURSE_RE.test(s) || BARE_STUDY_RE.test(s);
+    }
     const SUBJECT_HINT_RE = /\b(english|math|science|history|biology|chemistry|physics|art|music|spanish|french|algebra|geometry|calculus|government|economics|pe|health|writing|literature|social studies|statistics|computer|technology|drama|band|choir|latin|german|chinese|psychology|geography|earth|environmental|accounting|business|journalism|debate|robotics|engineering|ap|ib|honors|world|american)\b/i;
     const MOJIBAKE_RE = /[\uFFFD]|\u00E2\u20AC|\u00C3\u2014|\u00C2\u00B7|\u00F0\u0178/;
 
@@ -443,6 +452,7 @@
       courseList: document.getElementById('courseList'),
       courseCount: document.getElementById('courseCount'),
       cleanupNote: document.getElementById('cleanupNote'),
+      addStatus: document.getElementById('addStatus'),
       addForm: document.getElementById('addForm'),
       name: document.getElementById('courseName'),
       credits: document.getElementById('courseCredits'),
@@ -547,8 +557,12 @@
       els.clearBtn.style.opacity = state.courses.length === 0 ? '0.55' : '1';
 
       const notices = [];
-      if (Number(data?.cleaned) > 0) {
-        notices.push(`Removed ${data.cleaned} invalid saved course${data.cleaned === 1 ? '' : 's'} from an earlier scan.`);
+      if (Number(data?.removedNonCourses) > 0) {
+        notices.push(`Removed ${data.removedNonCourses} study hall/free entr${data.removedNonCourses === 1 ? 'y' : 'ies'} (not courses, excluded from GPA).`);
+      }
+      const otherCleaned = Math.max(0, Number(data?.cleaned) - Number(data?.removedNonCourses));
+      if (otherCleaned > 0) {
+        notices.push(`Removed ${otherCleaned} invalid saved course${otherCleaned === 1 ? '' : 's'} from an earlier scan.`);
       }
       if (Number(data?.fixedCredits) > 0) {
         notices.push(`Updated credits on ${data.fixedCredits} saved course${data.fixedCredits === 1 ? '' : 's'} to Wilton values (1.0 full year / 0.5 semester).`);
@@ -695,7 +709,7 @@
       const name = String(raw || '').trim().replace(/\s+/g, ' ');
       if (!name || name.length < 2 || name.length > 60) return true;
       if (MOJIBAKE_RE.test(name)) return true;
-      if (JUNK_NAME_RE.test(name)) return true;
+      if (JUNK_NAME_RE.test(name) || isNonCourse(name)) return true;
       if (SUBJECT_HINT_RE.test(name)) return false;
       if (/^[0-9.\s%+\-]+$/.test(name)) return true;
       const words = name.replace(/[^A-Za-z0-9&'().\- ]+/g, ' ').split(/\s+/).filter(Boolean);
@@ -743,7 +757,7 @@
 
       for (const line of lines) {
         if (line.length < 4 || line.length > 180) continue;
-        if (JUNK_NAME_RE.test(line) || /\bgpa\b/i.test(line)) continue;
+        if (JUNK_NAME_RE.test(line) || isNonCourse(line) || /\bgpa\b/i.test(line)) continue;
         const words = line.split(/\s+/).filter(Boolean);
         if (words.every((w) => HEADER_WORDS.has(w.toLowerCase()))) continue;
 
@@ -807,6 +821,7 @@
             parts.push(`Your list now has ${res.total} course${res.total === 1 ? '' : 's'}`);
             msg = parts.join('; ');
           }
+          if (res.skipped > 0) msg += `; skipped ${res.skipped} study hall/free entr${res.skipped === 1 ? 'y' : 'ies'}`;
           setStatus(statusEl, msg + '.', 'ok');
         } else {
           setStatus(statusEl, 'Could not import courses. Try reloading the mod.', 'error');
@@ -1004,6 +1019,12 @@
         credits: normalizeCredits(els.credits.value),
         grade: els.grade.value
       };
+      if (isNonCourse(course.name)) {
+        setStatus(els.addStatus, 'Study halls and frees are not courses and are not counted in GPA.', 'error');
+        els.name.focus();
+        return;
+      }
+      setStatus(els.addStatus, '', null);
       send('add', course);
       els.name.value = '';
       els.name.focus();

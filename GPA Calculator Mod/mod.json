@@ -1,9 +1,9 @@
 {
     "id":  "gpa-calculator",
     "name":  "GPA Calculator",
-    "version":  "1.2.4",
+    "version":  "1.2.5",
     "author":  "Your name",
-    "description":  "Wilton High School GPA calculator (1.0 full-year / 0.5 semester credits, D- and Pass grades). Scan a photo (OCR loaded from jsDelivr CDN on first use) or sync from your open PowerSchool grades tab.",
+    "description":  "Wilton High School GPA calculator (1.0/0.5 credits, D- and Pass grades; study halls and frees excluded). Photo scan (OCR from jsDelivr CDN on first use) or PowerSchool tab sync.",
     "stratos":  "1.3.75",
     "main":  "main.js",
     "panel":  {

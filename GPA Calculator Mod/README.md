@@ -7,6 +7,7 @@ A small [Stratos](https://stratos.sidagrawal.com/) side-panel mod for tracking c
 - **Credits:** `1.0` for a full-year course, `0.5` for a one-semester course. No 3-credit courses.
 - **Grades:** A (4.0), A- (3.7), B+ (3.3), B (3.0), B- (2.7), C+ (2.3), C (2.0), C- (1.7), D+ (1.3), D (1.0), D- (0.7), F (0.0), and P (Pass).
 - **Pass/No Record:** `P` earns course credit but is **excluded from the GPA** (only grades A through F are computed in the GPA). The panel shows pass credits separately.
+- **Non-courses:** Study halls, frees/free periods, lunch, homeroom, and unassigned slots are not courses, are excluded from photo/PowerSchool detection, and are removed from saved courses on load so they never affect GPA. Real courses such as *Independent Study* are kept.
 
 ## Features
 
@@ -48,7 +49,7 @@ A small [Stratos](https://stratos.sidagrawal.com/) side-panel mod for tracking c
 Notes:
 - Photo extraction is best-effort. Clear, cropped, well-lit images work best.
 - The first scan loads the OCR library (Tesseract.js) from the jsDelivr CDN, so it needs an internet connection.
-- On load, invalid saved courses from older versions are removed automatically and wrong credit values (such as 3) are corrected to 1.0/0.5 (a notice tells you how many).
+- On load, invalid saved courses (including study halls and frees) are removed automatically and wrong credit values (such as 3) are corrected to 1.0/0.5 (a notice tells you how many).
 
 ### PowerSchool sync
 1. Sign into PowerSchool yourself in a Stratos tab.
